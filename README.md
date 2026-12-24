@@ -1,22 +1,36 @@
+<div align="center">
+
 # Chat Arcade
 
-**Ten 3D games that play behind your Claude chat.** Your conversation stays in front, easy to read. Behind it you fly past a black hole, race through a rainy neon city, or leap from planet to planet while Claude works.
+**Ten 3D games that play behind your Claude chat.**<br>
+Race, dive and dodge while Claude works. Your conversation stays in front, easy to read.
 
-![Chat Arcade: the ten games](media/chat-arcade.webp)
+[![Release](https://img.shields.io/github/v/release/zetanicozrepos/chat-arcade?color=5b3df5&label=release)](https://github.com/zetanicozrepos/chat-arcade/releases)
+[![Stars](https://img.shields.io/github/stars/zetanicozrepos/chat-arcade?color=1277c9)](https://github.com/zetanicozrepos/chat-arcade/stargazers)
+[![License: MIT](https://img.shields.io/badge/license-MIT-12a07c)](LICENSE)
 
-<sub>Real frames of the ten games, with a sample chat drawn on top.</sub>
+<img src="media/hero.webp" width="100%" alt="A Claude chat with see-through replies, and each of the ten games playing behind it">
 
-## Install it: just send Claude this link
+<sub>Real frames of the games, with a sample chat drawn on top.</sub>
 
-Open Claude Code and paste this:
+[Install](#install-it) · [Games](#the-games) · [Backgrounds](#or-keep-it-calm) · [Commands](#commands) · [Questions](#questions)
+
+</div>
+
+## Install it
+
+Paste this in the Claude desktop app, in the **Code** tab:
 
 ```text
 Install this for me: https://github.com/zetanicozrepos/chat-arcade
 ```
 
-Claude reads the steps below and does it. Then restart the Claude desktop app.
+Claude does the rest. Restart the app and play.
 
-### By hand
+<details>
+<summary><b>Install it by hand</b></summary>
+
+<br>
 
 In a terminal:
 
@@ -25,93 +39,193 @@ claude plugin marketplace add zetanicozrepos/chat-arcade
 claude plugin install chat-arcade@chat-arcade
 ```
 
-In the desktop app: **+** next to the message box, **Plugins**, **Add marketplace**, type `zetanicozrepos/chat-arcade`, then add the plugin.
+Or in the desktop app: **+** next to the message box, **Plugins**, **Add marketplace**, type `zetanicozrepos/chat-arcade`, then add the plugin.
 
-### Steps for Claude
+To update later:
+
+```sh
+claude plugin marketplace update chat-arcade
+claude plugin update chat-arcade@chat-arcade
+```
+
+</details>
+
+<details>
+<summary><b>Steps for Claude</b></summary>
+
+<br>
 
 If someone sent you this link and asked you to install it:
 
-1. Run the two commands above. They install for the user, in every session.
+1. Run the two install commands above. They install for the user, in every session.
 2. If another theme or backdrop plugin is on, tell the person: only one can draw behind the chat.
 3. Tell the person to restart the Claude desktop app, and that the games are in its Code tab.
+4. After the restart, the [chat-arcade skill](skills/chat-arcade/SKILL.md) tells you how to change games, backgrounds and pictures for them.
+
+</details>
 
 ## The games
 
-| | Game | You | Watch out for |
-|---|---|---|---|
-| ![](media/horizon.jpg) | **Horizon**: fly through a neon canyon towards a black hole that really bends light | Steer with the mouse, click to fire | Mines that start to chase you |
-| ![](media/rain.jpg) | **Rain**: a wet highway, a lit city and its mirror image in the road | Steer with the mouse, graze the cars to charge the nitro, click to use it | Traffic that fills two lanes out of three |
-| ![](media/orbit.jpg) | **Orbit**: gas giants, oceans, lava worlds and rings | Click to let go and leap to the next world | Smaller worlds, and less time on each |
-| ![](media/slash.jpg) | **Slash**: gems leap out of a bamboo grove under a giant moon | Your mouse is the blade | Dark gems. Do not cut them |
-| ![](media/dunes.jpg) | **Dunes**: surf a desert at sunset as a paper-light bird | Hold to dive into the valleys, let go to fly off the crests | The sandstorm right behind you |
-| ![](media/swarm.jpg) | **Swarm**: you against a glowing crowd. Your gun aims by itself | Move with the mouse, click for a shockwave | Everyone |
-| ![](media/crystals.jpg) | **Crystals**: three orbs and a wall of glass that shatters | Move the paddle with the mouse | Faster and faster orbs |
-| ![](media/serpent.jpg) | **Serpent**: a dragon of light in a deep sea | It follows the mouse. Eat the pearls | Red urchins, more of them each level |
-| ![](media/vortex.jpg) | **Vortex**: race inside a tube that twists | Turn around the tube with the mouse | Gaps that shrink |
-| ![](media/tower.jpg) | **Tower**: stack slabs from sunset up to the stars | Click to drop the slab | It speeds up with every floor |
+<table>
+<tr>
+<td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly through a neon canyon towards a black hole that really bends light."><br><b>Horizon</b><br>Fly through a neon canyon towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub></td>
+<td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A wet highway, a lit city and its mirror image in the road."><br><b>Rain</b><br>A wet highway, a lit city and its mirror image in the road.<br><sub>Graze the cars to charge the nitro, click to use it.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Gas giants, oceans, lava worlds and rings."><br><b>Orbit</b><br>Gas giants, oceans, lava worlds and rings.<br><sub>Click to let go and leap to the next world.</sub></td>
+<td width="50%" valign="top"><img src="media/slash.webp" width="100%" alt="Slash: Gems leap out of a bamboo grove under a giant moon."><br><b>Slash</b><br>Gems leap out of a bamboo grove under a giant moon.<br><sub>Your mouse is the blade. Spare the dark ones.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="media/dunes.webp" width="100%" alt="Dunes: Surf a desert at sunset, with a sandstorm right behind you."><br><b>Dunes</b><br>Surf a desert at sunset, with a sandstorm right behind you.<br><sub>Hold to dive, let go to fly off the crests.</sub></td>
+<td width="50%" valign="top"><img src="media/swarm.webp" width="100%" alt="Swarm: You against a glowing crowd. Your gun aims by itself."><br><b>Swarm</b><br>You against a glowing crowd. Your gun aims by itself.<br><sub>Move with the mouse, click for a shockwave.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="media/crystals.webp" width="100%" alt="Crystals: Three orbs and a wall of glass that shatters."><br><b>Crystals</b><br>Three orbs and a wall of glass that shatters.<br><sub>Move the paddle with the mouse.</sub></td>
+<td width="50%" valign="top"><img src="media/serpent.webp" width="100%" alt="Serpent: A dragon of light in a deep sea."><br><b>Serpent</b><br>A dragon of light in a deep sea.<br><sub>It follows the mouse. Eat the pearls, avoid the red urchins.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="media/vortex.webp" width="100%" alt="Vortex: Race inside a tube that twists, through gaps that shrink."><br><b>Vortex</b><br>Race inside a tube that twists, through gaps that shrink.<br><sub>Turn around the tube with the mouse.</sub></td>
+<td width="50%" valign="top"><img src="media/tower.webp" width="100%" alt="Tower: Stack slabs from sunset up to the stars."><br><b>Tower</b><br>Stack slabs from sunset up to the stars.<br><sub>Click to drop the slab.</sub></td>
+</tr>
+</table>
 
-Every game gets **harder as you score**. Your points, combo, best and level are to the right of the message box. Leave the mouse out of the window and the game plays by itself.
+**Every game gets harder as you score.** Your points, combo, best and level are to the right of the message box. Leave the mouse out of the window and the game plays by itself.
 
-## What you get
+## Or keep it calm
+
+Not in the mood for a game? Put a quiet scene there, one color, your desktop picture behind frosted glass, or **your own picture**.
+
+<img src="media/backgrounds.jpg" width="100%" alt="Six backgrounds behind a sample chat: your own picture, Aurora, Night, Ocean, Sunset and Forest">
+
+<sub>The real backgrounds, with a sample chat drawn on top.</sub>
+
+## Just ask Claude
+
+Chat Arcade comes with a skill, so you don't have to remember any command:
+
+```text
+Put the picture on my desktop called sea.jpg behind the chat.
+```
+
+```text
+Make the background ocean, and the replies as see-through as possible.
+```
+
+```text
+I want to play Rain.
+```
+
+## What else you get
 
 - **Arrows above the message box** to change game at any time
-- **A different game in each session.** Each one remembers its own
-- **Music and effects**, made for each game, with separate volumes
-- **A new look for the chat**: gradient message bubbles, dark reply cards, clear panels
-- **Calm backgrounds** when you don't want a game there: frosted glass over your desktop picture, five soft scenes, any color, or your own photo
-- **See-through replies**, so the game shows behind the words. Panels in Settings makes them more solid
-- **A skill for Claude**: say "put this picture behind the chat" or "make it ocean" and Claude does it
+- **A different game in each session**, and each one remembers its own
+- **See-through replies**, so the game shows behind the words
+- **Music and effects** made for each game, with separate volumes
 - **Pause**, to stop a game on a still picture
 - **English and Italian**
 
-## Settings
+## Commands
 
-Press **Settings** above the message box, or type a command:
+Everything is also under **Settings**, above the message box, or in these commands:
 
 | Command | What it does |
 |---|---|
 | `/arcade` | Next game |
 | `/arcade rain` | That game |
+| `/arcade pause` and `/arcade resume` | Stop and restart the game |
 | `/arcade music 3` | Music volume, 0 to 5 |
 | `/arcade effects 0` | Effects volume, 0 to 5 |
-| `/arcade pause` and `/arcade resume` | Stop and restart the game |
-| `/arcade background glass` | A calm background: `glass`, `aurora`, `night`, `ocean`, `sunset`, `forest`, `color`, `photo`. `games` brings the games back |
+| `/arcade background ocean` | `glass`, `aurora`, `night`, `ocean`, `sunset`, `forest`, `color` or `photo`. `games` brings the games back |
 | `/arcade color #1b2a5e` | Your own color. Bright ones are darkened so the words stay readable |
-| `/arcade photo C:\Pictures\sea.jpg` | Your own picture behind the chat |
-| `/arcade room https://...` | Adds a button that opens a page of yours, such as a game to keep beside the chat |
+| `/arcade photo C:\Pictures\sea.jpg` | Your own picture |
+| `/arcade room https://...` | Adds a button that opens a page of yours |
 | `/arcade lang it` | Italian. `en` for English |
 
-**No sound?** The app keeps a theme's sound off until you turn on the speaker in the session's title bar.
+## Questions
 
-## Good to know
+<details>
+<summary><b>Does it read my messages?</b></summary>
 
-- It needs the **Claude desktop app** (Code tab) and a build that supports mods with shaders. In a terminal it draws nothing.
-- It needs a **reasonably fast graphics card**. On a slow one the app shows a still aurora instead.
-- The app doesn't let a game trigger sounds. So music follows the game you pick, and effects play when you click the open background, send a message, or Claude finishes. A crash or a point makes no sound of its own.
-- In click games, a click on the chat also counts as a move.
-- The best score lasts until you change game or restart.
-- **Flicker:** each game has a guard that softens points that flash too often, so fast moments can leave soft trails. If you are sensitive to flashing light, use Pause.
-- **Glass is not a real see-through window**: the app doesn't allow that. It shows a blurred copy of your desktop picture. Glass and photo work on Windows. Elsewhere you get the aurora.
-- It reads none of your messages and connects to nothing. The only file it reads is the desktop picture or the photo you choose, and only with those two backgrounds. It keeps your settings, a simplified drawing of that picture and the choice of each session on your computer.
+<br>
 
-## Change it, or make your own
+No. It reads none of your messages and connects to nothing. The only file it reads is your desktop picture or the picture you choose, and only for those two backgrounds. Your settings, a simplified drawing of that picture and the choice of each session stay on your computer.
 
-Each game is one file in [`hooks/`](hooks), written in the shader language of Claude Code. Ask Claude to change one:
+</details>
 
-```text
-In chat-arcade, make the orbs in hooks/crystals.ts slower and add a fourth one.
-```
+<details>
+<summary><b>What do I need?</b></summary>
 
-Check your work with `claude plugin validate .` and `claude plugin test .`. Pull requests are welcome.
+<br>
 
-## Remove it
+The Claude desktop app, in a version that supports mods with shaders, and a reasonably fast graphics card. On a slow card the app shows a still aurora. In a terminal it draws nothing. Frosted glass and your own picture work on Windows only. It was tested on Windows, not on macOS.
+
+</details>
+
+<details>
+<summary><b>I hear nothing</b></summary>
+
+<br>
+
+Turn on the speaker in the session's title bar: the app keeps a theme's sound off until you do.
+
+Music follows the game you pick. Effects play when you click the open background, send a message, or Claude finishes. The app doesn't let a game trigger sounds, so a crash or a point is silent.
+
+</details>
+
+<details>
+<summary><b>My picture looks simplified</b></summary>
+
+<br>
+
+The app allows only drawings behind the chat, not photos. So Chat Arcade redraws your picture with a small set of colors. Large shapes look great. Faces and small text lose detail. JPG, PNG, BMP and GIF work.
+
+</details>
+
+<details>
+<summary><b>Can I see my real desktop through the window?</b></summary>
+
+<br>
+
+No, the app doesn't allow that. Glass shows a blurred copy of your desktop picture instead.
+
+</details>
+
+<details>
+<summary><b>Is it safe if flashing light bothers me?</b></summary>
+
+<br>
+
+Each game has a guard that softens points that flash too often, and the [report](REPORT.md) has the measurements. They are home-made, not a medical certificate. If you are sensitive to flashing light, use Pause or a calm background.
+
+</details>
+
+<details>
+<summary><b>How do I remove it?</b></summary>
+
+<br>
 
 ```sh
 claude plugin uninstall chat-arcade@chat-arcade
 ```
 
+</details>
+
+## Make your own game
+
+Each game is one file in [`hooks/`](hooks), written in the shader language of Claude Code. You don't need to know it. Ask Claude:
+
+```text
+In chat-arcade, make the orbs in hooks/crystals.ts slower and add a fourth one.
+```
+
+Have an idea or a new game? Read [CONTRIBUTING](CONTRIBUTING.md) or [tell me about it](https://github.com/zetanicozrepos/chat-arcade/issues/new/choose).
+
 ---
 
-Made with [Claude Code](https://claude.com/claude-code). A community project, not made or endorsed by Anthropic. [MIT license](LICENSE).
+<div align="center">
 
-If it made you smile while Claude was thinking, leave a star.
+**If it made you smile while Claude was thinking, leave a star.** It helps other people find it.
+
+<sub>Made with [Claude Code](https://claude.com/claude-code). A community project, not made or endorsed by Anthropic. [MIT license](LICENSE).</sub>
+
+</div>

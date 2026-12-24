@@ -1,0 +1,11 @@
+name: Idea for a game or a background
+description: Something you would like to see behind the chat
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: Your idea
+      description: What do you see, and what does the mouse do?
+    validations:
+      required: true

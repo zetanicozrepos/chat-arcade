@@ -84,7 +84,7 @@ type Settings = {
   room: string
 }
 
-const DEFAULTS: Settings = { music: 3, effects: 3, glass: 1, lang: 'en', background: 'games', color: '#1b2a5e', picture: '', room: '' }
+const DEFAULTS: Settings = { music: 3, effects: 3, glass: 0, lang: 'en', background: 'games', color: '#1b2a5e', picture: '', room: '' }
 
 let chosen = 0
 let settings: Settings = DEFAULTS

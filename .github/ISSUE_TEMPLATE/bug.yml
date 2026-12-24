@@ -1,0 +1,27 @@
+name: Something doesn't work
+description: A game, a background or a setting misbehaves
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you saw, and what you expected. A picture helps. Hide anything private in your chat first.
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Which game or background?
+      placeholder: Rain
+  - type: input
+    id: computer
+    attributes:
+      label: Your computer
+      placeholder: Windows 11, NVIDIA RTX 3060
+  - type: input
+    id: version
+    attributes:
+      label: Version of Chat Arcade
+      description: "`claude plugin list` shows it."
+      placeholder: 1.1.1
