@@ -1,10 +1,10 @@
 # Report
 
-What Chat Arcade 1.7.0 contains, and what was checked.
+What Chat Arcade 1.8.0 contains, and what was checked.
 
 ## Features
 
-- Ten games drawn by shaders behind the chat. They are being rebuilt from scratch, one by one: Horizon in 1.4.0, Rain and Serpent in 1.5.0, Orbit in 1.6.0, Crystals and Slash in 1.7.0.
+- Ten games drawn by shaders behind the chat. They are being rebuilt from scratch, one by one: Horizon in 1.4.0, Rain and Serpent in 1.5.0, Orbit in 1.6.0, Crystals and Slash in 1.7.0, Dunes and Vortex in 1.8.0.
 - A still picture of each rebuilt game, for pause, slow graphics cards and computers set to show less motion. New in 1.5.0. The other games show a drawing of an aurora.
 - Difficulty that rises with the score in every game: speed, number of enemies, size of the targets or time to react. The level is next to the best score.
 - Music and effects written for each game, with separate volumes from 0 to 5.
@@ -18,7 +18,7 @@ What Chat Arcade 1.7.0 contains, and what was checked.
 
 ## How the picture is kept calm
 
-A game behind text must not flash. A counter notes how often each point changes between light and dark. Where that happens too often, the bright light there is turned down for a moment. In the games that are not rebuilt yet, the light there changes more slowly instead, like a trail on film. The score is always easy to read.
+A game behind text must not flash. A counter notes how often each point changes between light and dark. Where a large patch does so too often, the game steps in for a moment. In Horizon, Rain and Vortex the points that flash are held near their usual light, as in a long exposure, so what stands still does not change. In Orbit, Slash, Dunes, Crystals and Serpent the bright light there is turned down. In the two games that are not rebuilt yet, the light there changes more slowly instead, like a trail on film. The score is always easy to read.
 
 ## Checks
 
@@ -35,19 +35,19 @@ A game behind text must not flash. A counter notes how often each point changes 
 
 ### Flicker
 
-The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game. For the six rebuilt games each run lasts 16 seconds, for the others 7:
+The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game. For the eight rebuilt games each run lasts 16 seconds, for the others 7:
 
 | Game | Worst case, pixels |
 |---|---|
-| Horizon | 3,296 |
-| Rain | 5,664 |
+| Horizon | 7,024 |
+| Rain | 6,448 |
 | Orbit | 5,792 |
 | Slash | 5,792 |
-| Dunes | 6,768 |
+| Dunes | 2,624 |
 | Swarm | 6,272 |
 | Crystals | 2,928 |
 | Serpent | 4,624 |
-| Vortex | 2,432 |
+| Vortex | 7,888 |
 | Tower | 8,752 |
 
 All ten are under the target.

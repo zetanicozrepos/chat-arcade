@@ -76,7 +76,7 @@ If someone sent you this link and asked you to install it:
 <td width="50%" valign="top"><img src="media/slash.webp" width="100%" alt="Slash: Gems leap out of a bamboo grove, under a giant moon."><br><b>Slash</b><br>Gems leap out of a bamboo grove, under a giant moon.<br><sub>Your mouse is the blade. Spare the dark ones.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="media/dunes.webp" width="100%" alt="Dunes: Surf a desert at sunset, with a sandstorm right behind you."><br><b>Dunes</b><br>Surf a desert at sunset, with a sandstorm right behind you.<br><sub>Hold to dive, let go to fly off the crests.</sub></td>
+<td width="50%" valign="top"><img src="media/dunes.webp" width="100%" alt="Dunes: Surf the sand past fallen giants and a broken ring of stone."><br><b>Dunes</b><br>Surf the sand past fallen giants and a broken ring of stone.<br><sub>Hold to dive, let go to fly off the crests.</sub></td>
 <td width="50%" valign="top"><img src="media/swarm.webp" width="100%" alt="Swarm: You against a glowing crowd. Your gun aims by itself."><br><b>Swarm</b><br>You against a glowing crowd. Your gun aims by itself.<br><sub>Move with the mouse, click for a shockwave.</sub></td>
 </tr>
 <tr>
@@ -84,7 +84,7 @@ If someone sent you this link and asked you to install it:
 <td width="50%" valign="top"><img src="media/serpent.webp" width="100%" alt="Serpent: A sea dragon winds through a temple the ocean took back."><br><b>Serpent</b><br>A sea dragon winds through a temple the ocean took back.<br><sub>It follows the mouse. Eat the pearls, avoid the jellyfish.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="media/vortex.webp" width="100%" alt="Vortex: Race inside a tube that twists, through gaps that shrink."><br><b>Vortex</b><br>Race inside a tube that twists, through gaps that shrink.<br><sub>Turn around the tube with the mouse.</sub></td>
+<td width="50%" valign="top"><img src="media/vortex.webp" width="100%" alt="Vortex: Fly down a machine that opens and closes around you."><br><b>Vortex</b><br>Fly down a machine that opens and closes around you.<br><sub>Turn around the tunnel with the mouse, through the gaps.</sub></td>
 <td width="50%" valign="top"><img src="media/tower.webp" width="100%" alt="Tower: Stack slabs from sunset up to the stars."><br><b>Tower</b><br>Stack slabs from sunset up to the stars.<br><sub>Click to drop the slab.</sub></td>
 </tr>
 </table>

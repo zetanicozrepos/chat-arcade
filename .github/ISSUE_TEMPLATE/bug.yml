@@ -24,4 +24,4 @@ body:
     attributes:
       label: Version of Chat Arcade
       description: "`claude plugin list` shows it."
-      placeholder: 1.7.0
+      placeholder: 1.8.0
