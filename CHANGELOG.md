@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4.0
+
+- Horizon is rebuilt from scratch. You now fly over a dark sea towards a black hole that bends the light of its own disk. The waves mirror the hole, the rings and your shots.
+- Every 50 points the light over the sea changes color.
+- The other nine games are next.
+
 ## 1.3.0
 
 - Every game looks better: richer light and color, sharper edges, and no more jagged marks where things move fast.

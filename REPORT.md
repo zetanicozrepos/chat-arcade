@@ -1,6 +1,6 @@
 # Report
 
-What Chat Arcade 1.3.0 contains, and what was checked.
+What Chat Arcade 1.4.0 contains, and what was checked.
 
 ## Features
 
@@ -38,7 +38,7 @@ The meter counts the points that change brightness more than three times in a se
 
 | Game | Worst case, pixels |
 |---|---|
-| Horizon | 7,632 |
+| Horizon | 8,336 |
 | Rain | 9,056 |
 | Orbit | 6,736 |
 | Slash | 8,208 |

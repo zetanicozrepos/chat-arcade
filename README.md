@@ -68,7 +68,7 @@ If someone sent you this link and asked you to install it:
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly through a neon canyon towards a black hole that really bends light."><br><b>Horizon</b><br>Fly through a neon canyon towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub></td>
+<td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly over a dark sea towards a black hole that really bends light."><br><b>Horizon</b><br>Fly over a dark sea towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub></td>
 <td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A wet highway, a lit city and its mirror image in the road."><br><b>Rain</b><br>A wet highway, a lit city and its mirror image in the road.<br><sub>Graze the cars to charge the nitro, click to use it.</sub></td>
 </tr>
 <tr>
