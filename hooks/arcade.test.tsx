@@ -1,7 +1,8 @@
 import type { On, ThemeSetArgs } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
-import { calm, frosted, readColor, traced } from './background'
+import { calm, frosted, readColor } from './background'
+import { drawing } from './drawing'
 import { soundOf } from './sound'
 
 const GAMES = ['horizon', 'rain', 'orbit', 'slash', 'dunes', 'swarm', 'crystals', 'serpent', 'vortex', 'tower']
@@ -44,7 +45,9 @@ const world = (on: On) => {
   })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chat-arcade__${e.name}` } }) as never)
   // Blue, green, red and a spare byte for each dot, as Windows answers.
-  on('process.run', (_, e) => ({ value: { exitCode: JSON.stringify(e).includes('gone.jpg') || now.isBare ? 1 : 0, stdout: 'wLCgAMCwoADAsKAA'.repeat(JSON.stringify(e).includes('192') ? 7680 : 1000 / 3) + (JSON.stringify(e).includes('192') ? '' : 'wLCgAA=='), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: JSON.stringify(e).includes('gone.jpg') || now.isBare ? 1 : 0, stdout: 'wLCgAMCwoADAsKAA'.repeat(JSON.stringify(e).includes('480') ? 48000 : 1000 / 3) + (JSON.stringify(e).includes('480') ? '' : 'wLCgAA=='), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
+  // The still pictures the mod ships: here each one only says which game it is.
+  on('fs.read', (_, e) => ({ value: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><g id="${/stills.(\w+)\.svg$/.exec(e.path)?.[1]}"/></svg>` }) as never)
   on('command.register', () => ({ value: undefined }) as never)
   on('session.start', () => ({ cwd: 'C:/test' }) as never)
   return { memory, looks, now }
@@ -114,7 +117,14 @@ test('pause shows the still picture, resume brings the game back', async ($, on)
   await row.press({ key: 'settings' })
   await row.press({ key: 'pause' })
   expect(await view.find({ type: 'Shader' })).toBe(undefined)
-  expect(await view.find({ type: 'Svg' })).toBeDefined()
+  // Each game stands still in its own picture.
+  for (const game of GAMES) {
+    await $.command.run({ command: 'arcade', args: game } as never)
+    await row.press({ key: 'pause' })
+    const still = (await view.find({ type: 'Svg' })) as unknown as { props: { source: string; alt: string } }
+    expect(still.props.source.includes(`id="${game}"`)).toBe(true)
+    expect(still.props.alt.toLowerCase().startsWith(game)).toBe(true)
+  }
   await row.press({ key: 'pause' })
   expect(await view.find({ type: 'Shader' })).toBeDefined()
   await row.unmount()
@@ -189,8 +199,8 @@ test('colors are read and kept dark enough for white words', async () => {
   expect(readColor('red')).toBe(undefined)
   expect(calm('#05070f')).toBe('#05070f')
   expect(calm('#ffffff') < '#707070').toBe(true)
-  expect(frosted('zz')).toBe(undefined)
-  expect(frosted('ffffff'.repeat(1000))!.length < 100_000).toBe(true)
+  expect(frosted({ rgb: new Uint8Array(3), wide: 1, tall: 1 })).toBe(undefined)
+  expect(frosted({ rgb: new Uint8Array(3000).fill(255), wide: 40, tall: 25 })!.length < 100_000).toBe(true)
 })
 
 test('Claude can set a picture, a color, a game and the panels', async ($, on) => {
@@ -213,14 +223,19 @@ test('Claude can set a picture, a color, a game and the panels', async ($, on) =
 })
 
 test('a busy picture still fits what the app takes', async () => {
-  let cells = ''
+  const [wide, tall] = [480, 300]
+  const busy = new Uint8Array(wide * tall * 3)
+  const waves = new Uint8Array(wide * tall * 3)
   let seed = 7
-  for (let i = 0; i < 192 * 120 * 3; i++) {
+  for (let i = 0; i < busy.length; i++) {
     seed = (seed * 1103515245 + 12345) % 2147483648
-    cells += ((seed >> 12) & 255).toString(16).padStart(2, '0')
+    busy[i] = (seed >> 12) & 255
+    waves[i] = 128 + 90 * Math.sin((i % (wide * 3)) / 40) * Math.cos(i / (wide * 3) / 9)
   }
-  const drawing = traced(cells)
-  expect(drawing === undefined || drawing.length < 131_072).toBe(true)
+  const [one, two] = [busy, waves].map(rgb => drawing({ rgb, wide, tall }, 118_000))
+  expect(one === undefined || one.length <= 118_000).toBe(true)
+  expect(two!.length <= 118_000).toBe(true)
+  expect(two!.includes('NaN') || two!.includes('undefined')).toBe(false)
 })
 
 test('two open sessions do not undo each other\'s settings', async ($, on) => {

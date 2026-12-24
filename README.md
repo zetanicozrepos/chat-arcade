@@ -68,8 +68,8 @@ If someone sent you this link and asked you to install it:
 
 <table>
 <tr>
-<td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly over a dark sea towards a black hole that really bends light."><br><b>Horizon</b><br>Fly over a dark sea towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub></td>
-<td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A wet highway, a lit city and its mirror image in the road."><br><b>Rain</b><br>A wet highway, a lit city and its mirror image in the road.<br><sub>Graze the cars to charge the nitro, click to use it.</sub></td>
+<td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly over a dark sea towards a black hole that really bends light."><br><b>Horizon</b><br>Fly over a dark sea towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub><br><sub><a href="https://youtube.com/shorts/CupKxwFCafQ">Watch it on YouTube</a></sub></td>
+<td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A sports car on a wet highway, with a whole city (and a whale of light) across the water."><br><b>Rain</b><br>A sports car on a wet highway, with a whole city (and a whale of light) across the water.<br><sub>Graze the cars to charge the nitro, click to use it.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Gas giants, oceans, lava worlds and rings."><br><b>Orbit</b><br>Gas giants, oceans, lava worlds and rings.<br><sub>Click to let go and leap to the next world.</sub></td>
@@ -81,7 +81,7 @@ If someone sent you this link and asked you to install it:
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/crystals.webp" width="100%" alt="Crystals: Three orbs and a wall of glass that shatters."><br><b>Crystals</b><br>Three orbs and a wall of glass that shatters.<br><sub>Move the paddle with the mouse.</sub></td>
-<td width="50%" valign="top"><img src="media/serpent.webp" width="100%" alt="Serpent: A dragon of light in a deep sea."><br><b>Serpent</b><br>A dragon of light in a deep sea.<br><sub>It follows the mouse. Eat the pearls, avoid the red urchins.</sub></td>
+<td width="50%" valign="top"><img src="media/serpent.webp" width="100%" alt="Serpent: A sea dragon winds through a temple the ocean took back."><br><b>Serpent</b><br>A sea dragon winds through a temple the ocean took back.<br><sub>It follows the mouse. Eat the pearls, avoid the jellyfish.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/vortex.webp" width="100%" alt="Vortex: Race inside a tube that twists, through gaps that shrink."><br><b>Vortex</b><br>Race inside a tube that twists, through gaps that shrink.<br><sub>Turn around the tube with the mouse.</sub></td>
@@ -148,7 +148,7 @@ Everything is also under **Settings**, above the message box, or in these comman
 
 <br>
 
-No. It reads none of your messages and connects to nothing. The only file it reads is your desktop picture or the picture you choose, and only for those two backgrounds. Your settings, a simplified drawing of that picture and the choice of each session stay on your computer.
+No. It reads none of your messages and connects to nothing. The only file it reads is your desktop picture or the picture you choose, and only for those two backgrounds. Your settings, a drawing of that picture and the choice of each session stay on your computer.
 
 </details>
 
@@ -157,7 +157,7 @@ No. It reads none of your messages and connects to nothing. The only file it rea
 
 <br>
 
-The Claude desktop app, in a version that supports mods with shaders, and a reasonably fast graphics card. On a slow card the app shows a still aurora. In a terminal it draws nothing. Frosted glass and your own picture work on Windows only. It was tested on Windows, not on macOS.
+The Claude desktop app, in a version that supports mods with shaders, and a reasonably fast graphics card. On a slow card the app shows a still picture, and you can't play. In a terminal it draws nothing. Frosted glass and your own picture work on Windows only. It was tested on Windows, not on macOS.
 
 </details>
 
@@ -173,11 +173,11 @@ Music follows the game you pick. Effects play when you click the open background
 </details>
 
 <details>
-<summary><b>My picture looks simplified</b></summary>
+<summary><b>My picture looks painted</b></summary>
 
 <br>
 
-The app allows only drawings behind the chat, not photos. So Chat Arcade redraws your picture with a small set of colors. Large shapes look great. Faces and small text lose detail. JPG, PNG, BMP and GIF work.
+The app allows only drawings behind the chat, not photos. So Chat Arcade redraws your picture with thousands of soft strokes. It comes close to the original, but small text and fine detail are lost. JPG, PNG, BMP and GIF work.
 
 </details>
 

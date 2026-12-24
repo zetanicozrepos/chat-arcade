@@ -1,5 +1,6 @@
 import type { EngineInterface } from 'claude-code'
 
+import { drawing, type Points } from './drawing'
 import { SCENE } from './scene'
 
 // The calm backgrounds of the chat. `games` puts a game there instead.
@@ -72,83 +73,19 @@ const WIDE = 40
 const TALL = 25
 
 // A picture as a small mosaic, blurred: the app takes no photos in a scene, and frosted glass needs no more.
-export function frosted(cells: string): string | undefined {
-  if (cells.length !== WIDE * TALL * 6 || !/^[0-9a-f]+$/.test(cells)) return undefined
+export function frosted({ rgb }: Points): string | undefined {
+  if (rgb.length !== WIDE * TALL * 3) return undefined
   let tiles = ''
   for (let i = 0; i < WIDE * TALL; i++) {
-    tiles += `<path d="M${i % WIDE} ${Math.floor(i / WIDE)}h1.1v1.1h-1.1z" fill="#${cells.slice(i * 6, i * 6 + 6)}"/>`
+    const color = [0, 1, 2].map(k => rgb[i * 3 + k]!.toString(16).padStart(2, '0')).join('')
+    tiles += `<path d="M${i % WIDE} ${Math.floor(i / WIDE)}h1.1v1.1h-1.1z" fill="#${color}"/>`
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 ${WIDE - 2} ${TALL - 2}" preserveAspectRatio="xMidYMid slice"><defs><filter id="f" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation=".75"/></filter><linearGradient id="s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ffffff" stop-opacity=".1"/><stop offset=".35" stop-color="#ffffff" stop-opacity="0"/><stop offset="1" stop-color="#ffffff" stop-opacity=".05"/></linearGradient></defs><g filter="url(#f)">${tiles}</g><rect width="${WIDE}" height="${TALL}" fill="#05070f" fill-opacity=".58"/><rect width="${WIDE}" height="${TALL}" fill="url(#s)"/></svg>`
 }
 
-const PHOTO_WIDE = 192
-const PHOTO_TALL = 120
+const PHOTO_WIDE = 480
+const PHOTO_TALL = 300
 const LONGEST = 118_000
-
-// A picture drawn in few colors, as long strokes: the app takes no photos behind the chat, only drawings.
-export function traced(cells: string): string | undefined {
-  const count = PHOTO_WIDE * PHOTO_TALL
-  if (cells.length !== count * 6 || !/^[0-9a-f]+$/.test(cells)) return undefined
-  const pixels = Array.from({ length: count }, (_, i) => [0, 2, 4].map(k => parseInt(cells.slice(i * 6 + k, i * 6 + k + 2), 16)) as [number, number, number])
-  for (const colors of [56, 36, 22, 12, 6, 3]) {
-    const drawing = strokes(pixels, colors)
-    if (drawing.length < LONGEST) return drawing
-  }
-  return undefined
-}
-
-// Splits the colors where they differ most until there are enough of them.
-function palette(pixels: [number, number, number][], colors: number) {
-  let boxes = [pixels]
-  while (boxes.length < colors) {
-    let best = { size: 0, box: -1, channel: 0 }
-    boxes.forEach((box, at) => {
-      for (const channel of [0, 1, 2]) {
-        let low = 255
-        let high = 0
-        for (const p of box) {
-          low = Math.min(low, p[channel]!)
-          high = Math.max(high, p[channel]!)
-        }
-        const size = (high - low) * Math.sqrt(box.length)
-        if (size > best.size) best = { size, box: at, channel }
-      }
-    })
-    if (best.box < 0) break
-    const box = [...boxes[best.box]!].sort((a, b) => a[best.channel]! - b[best.channel]!)
-    const half = box.length >> 1
-    boxes = [...boxes.filter((_, at) => at !== best.box), box.slice(0, half), box.slice(half)]
-  }
-  return boxes.map(box => [0, 1, 2].map(channel => Math.round(box.reduce((sum, p) => sum + p[channel]!, 0) / box.length)))
-}
-
-function strokes(pixels: [number, number, number][], colors: number): string {
-  const inks = palette(pixels, colors)
-  const paths = inks.map(() => '')
-  const nearest = (p: [number, number, number]) => {
-    let best = 0
-    let least = Infinity
-    inks.forEach((ink, at) => {
-      const far = (p[0] - ink[0]!) ** 2 + 2 * (p[1] - ink[1]!) ** 2 + (p[2] - ink[2]!) ** 2
-      if (far < least) [best, least] = [at, far]
-    })
-    return best
-  }
-  for (let y = 0; y < PHOTO_TALL; y++) {
-    let start = 0
-    let ink = nearest(pixels[y * PHOTO_WIDE]!)
-    for (let x = 1; x <= PHOTO_WIDE; x++) {
-      const next = x < PHOTO_WIDE ? nearest(pixels[y * PHOTO_WIDE + x]!) : -1
-      if (next === ink) continue
-      paths[ink] += `M${start} ${y}h${x - start}`
-      start = x
-      ink = next
-    }
-  }
-  const hex = (ink: number[]) => `#${ink.map(v => v.toString(16).padStart(2, '0')).join('')}`
-  const drawn = paths.map((path, at) => (path ? `<path stroke="${hex(inks[at]!)}" d="${path}"/>` : '')).join('')
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 ${PHOTO_WIDE - 2} ${PHOTO_TALL - 2}" preserveAspectRatio="xMidYMid slice"><defs><filter id="f" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation=".55"/></filter></defs><g filter="url(#f)" fill="none" stroke-width="1.15">${drawn}</g><rect width="${PHOTO_WIDE}" height="${PHOTO_TALL}" fill="#05070f" fill-opacity=".34"/></svg>`
-}
 
 // Shrinks a picture with what Windows has built in. With no path it takes the desktop picture.
 const shrinker = (wide: number, tall: number) => `$ErrorActionPreference='Stop'
@@ -174,20 +111,19 @@ $a=New-Object byte[] (${wide * tall * 4})
 [Convert]::ToBase64String($a)`
 
 // The colors of a picture, or undefined where it can't be read (no Windows, no such file).
-async function shrink($: EngineInterface, path: string, wide: number, tall: number): Promise<string | undefined> {
+async function shrink($: EngineInterface, path: string, wide: number, tall: number): Promise<Points | undefined> {
   try {
     const { exitCode, stdout } = await $.process.run(['powershell', '-NoProfile', '-NonInteractive', '-Command', shrinker(wide, tall)], {
       env: { ARCADE_PICTURE: path },
       timeoutMs: 20_000,
     })
     if (exitCode !== 0) return undefined
-    // Blue, green, red and an unused byte for each dot.
+    // Blue, green, red and an unused byte for each point.
     const bytes = atob(stdout.trim())
-    let cells = ''
-    for (let i = 0; i + 3 < bytes.length; i += 4) {
-      for (const k of [2, 1, 0]) cells += bytes.charCodeAt(i + k).toString(16).padStart(2, '0')
-    }
-    return cells
+    if (bytes.length !== wide * tall * 4) return undefined
+    const rgb = new Uint8Array(wide * tall * 3)
+    for (let i = 0; i < wide * tall; i++) for (const k of [0, 1, 2]) rgb[i * 3 + k] = bytes.charCodeAt(i * 4 + 2 - k)
+    return { rgb, wide, tall }
   } catch {
     return undefined
   }
@@ -195,8 +131,8 @@ async function shrink($: EngineInterface, path: string, wide: number, tall: numb
 
 // The desktop picture behind frosted glass, or the person's own picture drawn sharp.
 export async function readPicture($: EngineInterface, id: 'glass' | 'photo', path: string): Promise<string | undefined> {
-  const cells = await (id === 'glass' ? shrink($, '', WIDE, TALL) : shrink($, path, PHOTO_WIDE, PHOTO_TALL))
-  return cells === undefined ? undefined : id === 'glass' ? frosted(cells) : traced(cells)
+  const points = await (id === 'glass' ? shrink($, '', WIDE, TALL) : shrink($, path, PHOTO_WIDE, PHOTO_TALL))
+  return points === undefined ? undefined : id === 'glass' ? frosted(points) : drawing(points, LONGEST)
 }
 
 export type Look = { background: BackgroundId; color: string; glass?: string; photo?: string }

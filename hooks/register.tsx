@@ -60,7 +60,7 @@ const GAMES = [
   { id: 'dunes', name: 'Dunes', en: 'hold to dive, let go to fly', it: 'tieni premuto per scendere, lascia per volare' },
   { id: 'swarm', name: 'Swarm', en: 'move to survive, click for a shockwave', it: 'il mouse ti muove, il clic libera l’onda' },
   { id: 'crystals', name: 'Crystals', en: 'move the paddle, break the glass', it: 'il mouse muove la racchetta' },
-  { id: 'serpent', name: 'Serpent', en: 'eat the pearls, avoid the red urchins', it: 'mangia le perle, evita i ricci rossi' },
+  { id: 'serpent', name: 'Serpent', en: 'eat the pearls, avoid the jellyfish', it: 'mangia le perle, evita le meduse' },
   { id: 'vortex', name: 'Vortex', en: 'turn around the tube, take the gaps', it: 'gira nel tubo e passa nei varchi' },
   { id: 'tower', name: 'Tower', en: 'click to drop the slab', it: 'un clic posa la lastra' },
 ] as const
@@ -93,6 +93,7 @@ let isPaused = false
 let background: BackgroundId = 'games'
 let pictures: { glass?: string; photo?: string } = {}
 let scene = SCENE
+const stills: Partial<Record<string, string>> = {}
 let note = ''
 // Changes made here that are not in the store yet.
 let unsaved: Partial<Settings> = {}
@@ -125,9 +126,21 @@ async function paint($: EngineInterface) {
   }
 }
 
+// The game standing still, as a drawing: for pause, for slow graphics cards, and for those who prefer less motion.
+async function hold($: EngineInterface) {
+  const { id } = GAMES[chosen]!
+  if (stills[id] !== undefined) return
+  try {
+    stills[id] = await $.fs.read(`${$.plugin.root}/stills/${id}.svg`)
+  } catch (error) {
+    $.ui.log(String(error))
+  }
+}
+
 async function play($: EngineInterface, number: number) {
   chosen = (number + GAMES.length) % GAMES.length
   isPaused = false
+  await hold($)
   if (background !== 'games') await dress($, 'games')
   $.ui.invalidate('ui.render')
   await $.store.set(`game:${await $.session.id()}`, chosen)
@@ -254,6 +267,7 @@ function togglePause($: EngineInterface) {
 export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await load($)
+    await hold($)
     await $.command.register({
       name: 'arcade',
       description: 'The game behind the chat: /arcade rain, /arcade music 3, /arcade effects 0, /arcade pause, /arcade background glass, /arcade color #1b2a5e, /arcade lang it',
@@ -276,8 +290,8 @@ export const register: Register = on => {
         },
       },
     })
-    // The desktop picture may have changed since the last time. No need to wait for it.
-    if (background === 'glass') void prepare($)
+    // The desktop picture may have changed since the last time, and versions before 1.5 drew a photo far less sharp.
+    if (background === 'glass' || (background === 'photo' && !pictures.photo?.includes('<use'))) void prepare($)
     return next(e)
   })
 
@@ -418,11 +432,12 @@ export const register: Register = on => {
     if (e.surface !== 'desktop' && e.surface !== 'mobile') return next(e)
     if (e.props.scene !== 'arcade') return next(e)
     const { Shader, Svg } = $.ui.resolve(e)
-    const still = <Svg source={SCENE} alt="A slow aurora with discs of glass" />
+    const { id, name } = GAMES[chosen]!
+    const still = <Svg source={stills[id] ?? SCENE} alt={stills[id] ? `${name}, standing still` : 'A slow aurora with discs of glass'} />
     if (background !== 'games') return <Svg source={scene} alt="The background you chose" />
     if (isPaused) return still
     // Each file is named inside its own Shader: the app reads the name from the source.
-    switch (GAMES[chosen]!.id) {
+    switch (id) {
       case 'rain':
         return <Shader module="./rain.ts">{still}</Shader>
       case 'orbit':

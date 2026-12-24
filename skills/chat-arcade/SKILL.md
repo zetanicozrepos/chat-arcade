@@ -13,7 +13,7 @@ Do it for the person with the `mcp__chat-arcade__set_background` tool. If the to
 2. Call the tool with `picture` set to that path.
 3. If it answers that the picture can't be read, check the path. JPG, PNG, BMP and GIF work. WEBP, HEIC and AVIF don't: convert those to PNG first, next to the original, and never replace the original.
 
-The app allows only drawings behind the chat, so the mod redraws the picture with a small set of colors at 192 x 120. Wide pictures with large shapes look best. Small text and faces lose detail: say so before using one. The picture never leaves the computer. This works on Windows only.
+The app allows only drawings behind the chat, so the mod redraws the picture with thousands of soft strokes. It comes close to the original, but small text and fine detail are lost: say so before using a picture that depends on them. The picture never leaves the computer. This works on Windows only.
 
 The person can also type `/arcade photo C:\path\to\picture.jpg`.
 

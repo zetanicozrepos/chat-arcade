@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0
+
+- **Rain** is rebuilt from scratch: a sports car on a wet highway, trucks and lamps going by, a whole city across the water and a whale made of light above it.
+- **Serpent** is rebuilt from scratch: a sea dragon in a drowned temple. Jellyfish take the place of the urchins.
+- Every 50 points the light of these two games changes.
+- Pause shows Horizon, Rain and Serpent standing still, not the aurora. So do slow graphics cards, and computers set to show less motion. The other games follow, one by one, as they are rebuilt.
+- Your own picture behind the chat is far sharper. It's now redrawn with thousands of soft strokes.
+
 ## 1.4.0
 
 - Horizon is rebuilt from scratch. You now fly over a dark sea towards a black hole that bends the light of its own disk. The waves mirror the hole, the rings and your shots.
