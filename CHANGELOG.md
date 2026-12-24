@@ -2,7 +2,7 @@
 
 ## 1.8.0
 
-- **Dunes** is rebuilt from scratch: a painted desert with ruins, a great stone ring and hot-air balloons. A dragon-tailed glider dives down the slopes and flies off the crests, with a storm behind it. Every 50 points another hour of the day begins.
+- **Dunes** is rebuilt from scratch: a painted desert with ruins, a great stone ring and hot-air balloons. You surf down the slopes and fly off the crests, a long scarf behind you and a storm on your heels. Every 50 points another hour of the day begins.
 - **Vortex** is rebuilt from scratch: a tunnel of steel shutters above an ocean of lava, open on one side to a ringed planet. Every 50 points the light of the tunnel changes, and it only gets faster.
 - Horizon and Rain stay bright. The part that prevents flashing used to turn whole patches gray, such as the ring of the black hole. Now what stands still keeps its light, and only what flashes too often is softened.
 - Very large windows are covered too, up to 2560 by 1440.
