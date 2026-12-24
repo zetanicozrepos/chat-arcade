@@ -1962,6 +1962,11 @@ const film = (uv: vec2): vec3 => {
 
 // ---------------------------------------------------------------- the guard against flashing
 
+// A large window shows the same flicker on more points, so there the guard acts earlier.
+const early = (): number => {
+  return clamp(1.27 - 0.27 * size.x * size.y / 1000000, 0.35, 1)
+}
+
 // How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
 // three half seconds (one digit each), z whether that is too often, w whether it begins to be.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
@@ -1977,7 +1982,7 @@ const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p =>
   const all = beat < dt * 2 ? mod(kept, 100) * 10 : kept
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(6, 9, count), smoothstep(1.4 - 0.9 * hard(), 4.6 - 1.6 * hard(), count))
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(6, 9, count + (1 - early()) * 2), smoothstep(1.4 - 0.9 * hard(), 4.6 - 1.6 * hard(), count))
 })
 
 // x: only where a large patch flashes too often its brightest light is held back for a moment; the dark parts do not change.
@@ -1986,9 +1991,10 @@ const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
   const old = calm.sample(p.uv).xy
   const o = vec2(48 / size)
   const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const want = smoothstep(0.16, 0.32, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
-  const soon = smoothstep(0.03, 0.14, guard.sample(p.uv, 3.5).w)
-  return vec4(mix(old.x, want, 1 - exp(-dt * (want > old.x ? 12 : 2.2))), mix(old.y, soon, 1 - exp(-dt * (soon > old.y ? 18 : 2.6))), 0, 1)
+  const wide = early()
+  const want = smoothstep(0.16 * wide, 0.32 * wide, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
+  const soon = smoothstep(0.03 * wide, 0.14 * wide, guard.sample(p.uv, 3.5).w)
+  return vec4(mix(old.x, want, 1 - exp(-dt * (want > old.x ? 12 / wide : 2.2))), mix(old.y, soon, 1 - exp(-dt * (soon > old.y ? 18 : 2.6))), 0, 1)
 })
 
 export default shader({

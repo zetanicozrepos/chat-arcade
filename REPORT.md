@@ -1,6 +1,6 @@
 # Report
 
-What Chat Arcade 1.8.0 contains, and what was checked.
+What Chat Arcade 1.8.1 contains, and what was checked.
 
 ## Features
 
@@ -42,7 +42,7 @@ The meter counts the points that change brightness more than three times in a se
 | Horizon | 7,024 |
 | Rain | 6,448 |
 | Orbit | 5,792 |
-| Slash | 5,792 |
+| Slash | 6,512 |
 | Dunes | 2,624 |
 | Swarm | 6,272 |
 | Crystals | 2,928 |

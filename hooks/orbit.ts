@@ -1686,6 +1686,11 @@ const film = (uv: vec2): vec3 => {
 
 // ---------------------------------------------------------------- the guard against flashing
 
+// A large window shows the same flicker on more points, so there the guard acts earlier.
+const early = (): number => {
+  return clamp(1.27 - 0.27 * size.x * size.y / 1000000, 0.35, 1)
+}
+
 // How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
 // three half seconds (one digit each), z whether that is too often, w whether this half second is an odd one.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
@@ -1701,7 +1706,7 @@ const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p =>
   const all = abs(old.w - odd) > 0.5 ? mod(kept, 100) * 10 : kept
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.5, 6, count), odd)
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.5, 6, count + (1 - early()) * 2.5), odd)
 })
 
 // Only where a large patch flashes too often, its brightest light is held back for a moment. The picture stays sharp and the dark parts do not change.
@@ -1709,7 +1714,8 @@ const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
   const old = calm.sample(p.uv).x
   const o = vec2(48 / size)
   const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const want = smoothstep(0.2, 0.4, guard.sample(p.uv, 4.5 + log(min(size.x, size.y) / 800) * 1.4427).z) * smoothstep(0, 0.22, here)
+  const wide = early()
+  const want = smoothstep(0.2 * wide, 0.4 * wide, guard.sample(p.uv, 4.5 + min(log(min(size.x, size.y) / 800) * 1.4427, 0)).z) * smoothstep(0, 0.22, here)
   return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 18 : 1.1))), 0, 0, 1)
 })
 
