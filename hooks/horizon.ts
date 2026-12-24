@@ -897,34 +897,43 @@ const film = (uv: vec2): vec3 => {
 // ---------------------------------------------------------------- the guard against flashing
 
 // How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
-// three half seconds (one digit each), z whether that is too often.
+// three half seconds (one digit each), z whether that is too often, w whether this half second is an odd one.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
   const old = guard.at(p.cell)
-  const v = dot(film(p.uv), vec3(0.32, 0.55, 0.22))
+  // The mean of a few points, as fine sparkle is no flash.
+  const o = vec2(1 / size)
+  const mean = vec3(film(vec2(p.uv - o)) + film(vec2(p.uv + o)) + film(vec2(p.uv.x + o.x, p.uv.y - o.y)) + film(vec2(p.uv.x - o.x, p.uv.y + o.y)))
+  const v = dot(mean, vec3(0.08, 0.1375, 0.055))
   const way = old.y < 0 ? -1 : 1
-  const swings = abs(old.x - v) > 0.07 && (old.x - v) * way > 0
+  const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
   const beat = fract(time * 2)
+  const odd = mod(floor(time * 2), 2)
   const kept = floor(max(abs(old.y) - 0.5, 0))
-  const all = beat < dt * 2 ? mod(kept, 100) * 10 : kept
+  const all = abs(old.w - odd) > 0.5 ? mod(kept, 100) * 10 : kept
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(3.5, 5, count), 1)
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.75, 6.25, count), odd)
 })
 
 // Only where a large patch flashes too often, its brightest light is held back for a moment. The picture stays sharp and the dark parts do not change.
 const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
-  const old = calm.sample(p.uv).x
+  const old = calm.sample(p.uv).y
   const o = vec2(48 / size)
   const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const want = smoothstep(0.07, 0.16, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
-  return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 30 : 1.1))), 0, 0, 1)
+  const want = smoothstep(0.065, 0.12, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.13, here)
+  const held = mix(old, want, 1 - exp(-dt * (want > old ? 60 : 3.5)))
+  // The score always stays clear.
+  const from = composer.z > 0.1 ? composer.z : 0.8
+  const tall = max(min(0.05, (1 - from) * size.x / size.y * 0.24), 0.01)
+  const score = max(abs(p.uv.x - (from + 1) * 0.5) * size.x / size.y / 1.6, abs(p.uv.y - max((composer.y + composer.w) * 0.5, 0.075) - tall * 0.3) / 1.3) / tall
+  return vec4(held * smoothstep(1, 1.35, score), held, 0, 1)
 })
 
 export default shader({
   fps: 60,
   passes: [game, bend, font, gas, waves, dust, stage, stars, sky, rocks, fold, sea, paths, things, lights, craft, hud, spark, bloom, guard, calm, picture(p => {
     const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 20 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 11 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
     return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
   })],

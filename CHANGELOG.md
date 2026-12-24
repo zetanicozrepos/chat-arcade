@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.6.0
+
+- **Orbit** is rebuilt from scratch. A gold probe leaps from world to world: the Earth, a ringed giant, a planet of lava, a moon of ice and six more. Every 50 points the sky changes.
+- Horizon, Rain and Serpent now keep their full light. In the app, the part that prevents flashing dimmed them far more often than it had to, Horizon most of all. It now steps in only when it is needed.
+- The score never dims.
+- Still pictures and your own photo have clean dark tones. Blacks no longer break up into blotches.
+
 ## 1.5.0
 
 - **Rain** is rebuilt from scratch: a sports car on a wet highway, trucks and lamps going by, a whole city across the water and a whale made of light above it.

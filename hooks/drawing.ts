@@ -323,7 +323,8 @@ function draw(from: Points, longest: number, across: number, inks: number): { sv
     const length = lengthOf(lists) + rowsOf(way) * 8
     if (length <= room) {
       const use = (line: string, paint: string, list: number[]) => `<use href="#${line}" ${paint} stroke-dasharray="${list.join(' ')}"/>`
-      const blur = (id: string, by: string) => `<filter id="${id}" x="0" y="0" width="1" height="1"><feGaussianBlur stdDeviation="${by}"/></filter>`
+      // Without sRGB the blur leaves only three or four steps between black and dark gray.
+      const blur = (id: string, by: string) => `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feGaussianBlur stdDeviation="${by}"/></filter>`
       const below = colors.map((list, ink) => use('c', `stroke="${hex(soft.inks[ink]!)}"`, list)).join('')
       const dark = steps.slice(1).map((step, k) => use('l', `stroke-opacity="${(1 - step / steps[k]!).toFixed(3)}"`, lists[k]!)).join('')
       const bright = HIGHLIGHTS.map(({ opacity }, k) => use('l', `stroke-opacity="${opacity}"`, lists[steps.length - 1 + k]!)).join('')

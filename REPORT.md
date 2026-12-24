@@ -1,10 +1,10 @@
 # Report
 
-What Chat Arcade 1.5.0 contains, and what was checked.
+What Chat Arcade 1.6.0 contains, and what was checked.
 
 ## Features
 
-- Ten games drawn by shaders behind the chat. They are being rebuilt from scratch, one by one: Horizon in 1.4.0, Rain and Serpent in 1.5.0.
+- Ten games drawn by shaders behind the chat. They are being rebuilt from scratch, one by one: Horizon in 1.4.0, Rain and Serpent in 1.5.0, Orbit in 1.6.0.
 - A still picture of each rebuilt game, for pause, slow graphics cards and computers set to show less motion. New in 1.5.0. The other games show a drawing of an aurora.
 - Difficulty that rises with the score in every game: speed, number of enemies, size of the targets or time to react. The level is next to the best score.
 - Music and effects written for each game, with separate volumes from 0 to 5.
@@ -35,18 +35,18 @@ A game behind text must not flash. A counter notes how often each point changes 
 
 ### Flicker
 
-The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game. For the three rebuilt games each run lasts 16 seconds, for the others 7:
+The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game. For the four rebuilt games each run lasts 16 seconds, for the others 7:
 
 | Game | Worst case, pixels |
 |---|---|
-| Horizon | 7,456 |
-| Rain | 5,168 |
-| Orbit | 6,736 |
+| Horizon | 3,296 |
+| Rain | 5,664 |
+| Orbit | 5,792 |
 | Slash | 8,208 |
 | Dunes | 6,768 |
 | Swarm | 6,272 |
 | Crystals | 9,840 |
-| Serpent | 2,864 |
+| Serpent | 4,624 |
 | Vortex | 2,432 |
 | Tower | 8,752 |
 

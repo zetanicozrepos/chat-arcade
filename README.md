@@ -9,9 +9,9 @@ Race, dive and dodge while Claude works. Your conversation stays in front, easy 
 [![Stars](https://img.shields.io/github/stars/zetanicozrepos/chat-arcade?color=1277c9)](https://github.com/zetanicozrepos/chat-arcade/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-12a07c)](LICENSE)
 
-<img src="media/hero.webp" width="100%" alt="A Claude chat with see-through replies, and three of the ten games playing behind it: Horizon, Rain and Serpent">
+<img src="media/hero.webp" width="100%" alt="A Claude chat with see-through replies, and four of the ten games playing behind it: Horizon, Orbit, Rain and Serpent">
 
-<sub>Real frames of the games, with a sample chat drawn on top.</sub>
+<sub>Real frames of the games, with a sample chat drawn on top. More on the <a href="https://www.youtube.com/channel/UCy5NTqHUglD7j1gjMHzQFuQ">YouTube channel</a>.</sub>
 
 [Install](#install-it) · [Games](#the-games) · [Backgrounds](#or-keep-it-calm) · [Commands](#commands) · [Questions](#questions)
 
@@ -72,7 +72,7 @@ If someone sent you this link and asked you to install it:
 <td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A sports car on a wet highway, with a whole city (and a whale of light) across the water."><br><b>Rain</b><br>A sports car on a wet highway, with a whole city (and a whale of light) across the water.<br><sub>Graze the cars to charge the nitro, click to use it.</sub><br><sub><a href="https://youtube.com/shorts/cs0lJZIZjnA">Watch it on YouTube</a></sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Gas giants, oceans, lava worlds and rings."><br><b>Orbit</b><br>Gas giants, oceans, lava worlds and rings.<br><sub>Click to let go and leap to the next world.</sub></td>
+<td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Lava worlds, ringed giants and cratered moons, close enough to touch."><br><b>Orbit</b><br>Lava worlds, ringed giants and cratered moons, close enough to touch.<br><sub>Click to let go and leap to the next world.</sub></td>
 <td width="50%" valign="top"><img src="media/slash.webp" width="100%" alt="Slash: Gems leap out of a bamboo grove under a giant moon."><br><b>Slash</b><br>Gems leap out of a bamboo grove under a giant moon.<br><sub>Your mouse is the blade. Spare the dark ones.</sub></td>
 </tr>
 <tr>
