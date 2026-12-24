@@ -35,18 +35,18 @@ A game behind text must not flash. A counter notes how often each point changes 
 
 ### Flicker
 
-The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game:
+The meter counts the points that change brightness more than three times in a second, inside a window of 340 by 256 pixels. The usual accessibility guideline (WCAG 2.3.1) allows about 21,800 pixels. The target here was 10,000. Worst case of the six runs for each game. For the three rebuilt games each run lasts 16 seconds, for the others 7:
 
 | Game | Worst case, pixels |
 |---|---|
-| Horizon | 8,336 |
-| Rain | 4,784 |
+| Horizon | 7,456 |
+| Rain | 5,168 |
 | Orbit | 6,736 |
 | Slash | 8,208 |
 | Dunes | 6,768 |
 | Swarm | 6,272 |
 | Crystals | 9,840 |
-| Serpent | 2,848 |
+| Serpent | 2,864 |
 | Vortex | 2,432 |
 | Tower | 8,752 |
 

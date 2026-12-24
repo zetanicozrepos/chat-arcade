@@ -917,14 +917,14 @@ const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
   const o = vec2(48 / size)
   const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
   const want = smoothstep(0.07, 0.16, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
-  return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 18 : 1.1))), 0, 0, 1)
+  return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 30 : 1.1))), 0, 0, 1)
 })
 
 export default shader({
   fps: 60,
   passes: [game, bend, font, gas, waves, dust, stage, stars, sky, rocks, fold, sea, paths, things, lights, craft, hud, spark, bloom, guard, calm, picture(p => {
     const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 11 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 20 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
     return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
   })],

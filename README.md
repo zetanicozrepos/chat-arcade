@@ -9,7 +9,7 @@ Race, dive and dodge while Claude works. Your conversation stays in front, easy 
 [![Stars](https://img.shields.io/github/stars/zetanicozrepos/chat-arcade?color=1277c9)](https://github.com/zetanicozrepos/chat-arcade/stargazers)
 [![License: MIT](https://img.shields.io/badge/license-MIT-12a07c)](LICENSE)
 
-<img src="media/hero.webp" width="100%" alt="A Claude chat with see-through replies, and each of the ten games playing behind it">
+<img src="media/hero.webp" width="100%" alt="A Claude chat with see-through replies, and three of the ten games playing behind it: Horizon, Rain and Serpent">
 
 <sub>Real frames of the games, with a sample chat drawn on top.</sub>
 
@@ -69,7 +69,7 @@ If someone sent you this link and asked you to install it:
 <table>
 <tr>
 <td width="50%" valign="top"><img src="media/horizon.webp" width="100%" alt="Horizon: Fly over a dark sea towards a black hole that really bends light."><br><b>Horizon</b><br>Fly over a dark sea towards a black hole that really bends light.<br><sub>Steer with the mouse, click to fire.</sub><br><sub><a href="https://youtube.com/shorts/CupKxwFCafQ">Watch it on YouTube</a></sub></td>
-<td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A sports car on a wet highway, with a whole city (and a whale of light) across the water."><br><b>Rain</b><br>A sports car on a wet highway, with a whole city (and a whale of light) across the water.<br><sub>Graze the cars to charge the nitro, click to use it.</sub></td>
+<td width="50%" valign="top"><img src="media/rain.webp" width="100%" alt="Rain: A sports car on a wet highway, with a whole city (and a whale of light) across the water."><br><b>Rain</b><br>A sports car on a wet highway, with a whole city (and a whale of light) across the water.<br><sub>Graze the cars to charge the nitro, click to use it.</sub><br><sub><a href="https://youtube.com/shorts/cs0lJZIZjnA">Watch it on YouTube</a></sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Gas giants, oceans, lava worlds and rings."><br><b>Orbit</b><br>Gas giants, oceans, lava worlds and rings.<br><sub>Click to let go and leap to the next world.</sub></td>
