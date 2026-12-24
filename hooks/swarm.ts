@@ -42,7 +42,7 @@ const mouse = (): vec3 => {
   return spot
 }
 
-const glow = buffer({})
+const glow = buffer({ float: 16 })
 const hull = buffer({})
 
 // The play field: the part of the window that holds the chat, without the sidebar. x is its middle, y its width.
@@ -206,7 +206,7 @@ const swarm = shapes({ count: 4, instances: 48, cover: 0.5, draw: 'strip', into:
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const a = atan(ship.y - e.y, ship.x - e.x)
-  const big = 0.042 * e.z
+  const big = 0.052 * e.z
   const spotAt = vec2(place(e.x + (cx * cos(a) - cy * sin(a)) * big, e.y + (cx * sin(a) + cy * cos(a)) * big))
   const tint = vec4(cx, cy, mod(i, 3), i)
   const more = vec4(pal(game.at(vec2(1, 0)).x + 0.92 + mod(i, 3) * 0.13), 1)
@@ -225,9 +225,14 @@ const swarm = shapes({ count: 4, instances: 48, cover: 0.5, draw: 'strip', into:
     const spin = time * 0.3 + s.a.w
     d = max(abs(s.a.x * cos(spin) + s.a.y * sin(spin)), abs(s.a.y * cos(spin) - s.a.x * sin(spin))) - 0.38
   }
-  const lum = smoothstep(0.05, -0.05, d) * (0.62 + 0.25 * smoothstep(-0.2, 0, d)) + exp(-max(d, 0) * 8) * 0.2
-  const eye = exp(-r * r * 30) * 0.3
-  return vec4((s.b.rgb * lum + eye) * smoothstep(1, 0.7, r), 1)
+  // A bright outline, a body of tinted glass lit from one side, a small core.
+  const body = smoothstep(0.03, -0.03, d)
+  const line = exp(-pow(abs(d + 0.035) * 24, 2))
+  const lit = 0.5 + 0.5 * dot(s.a.xy, vec2(0.5, 0.8))
+  const inner = exp(-pow(abs(d + 0.2) * 22, 2)) * 0.35
+  const lum = body * (0.12 + 0.3 * lit * lit) + line * 1.05 + inner + exp(-max(d, 0) * 9) * 0.16
+  const eye = smoothstep(0.12, 0.05, r) * 0.7 + exp(-r * 9) * 0.3
+  return vec4((s.b.rgb * lum + (s.b.rgb * 0.4 + 0.6) * eye + line * 0.14) * smoothstep(1, 0.7, r), 1)
 })
 
 const fire = shapes({ count: 4, instances: 16, cover: 0.1, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
@@ -255,14 +260,21 @@ const sparks = shapes({ count: 4, instances: 480, cover: 0.4, draw: 'strip', int
   const a = noise(i, 3) * 6.2832
   const run = (0.03 + 0.13 * noise(i, 4)) * (1 - exp(-e.z * 3.5))
   const live = smoothstep(0.9, 0, e.z) * step(0.5, e.w)
-  const x = e.x + cos(a) * (run + cx * 0.012) - sin(a) * cy * 0.0022
-  const y = e.y + sin(a) * (run + cx * 0.012) + cos(a) * cy * 0.0022
+  // The first of each ten is a ring that opens, the others are shards.
+  const hoop = step(mod(i, 10), 0.5)
+  const open = 0.02 + 0.1 * (1 - exp(-e.z * 5))
+  const x = e.x + mix(cos(a) * (run + cx * 0.014) - sin(a) * cy * 0.0024, cx * open, hoop)
+  const y = e.y + mix(sin(a) * (run + cx * 0.014) + cos(a) * cy * 0.0024, cy * open, hoop)
   const spotAt = vec2(place(x, y) * step(0.01, live) - (1 - step(0.01, live)) * 3)
-  const tint = vec4(cx, cy, live, 0)
+  const tint = vec4(cx, cy, live, hoop)
   const more = vec4(pal(game.at(vec2(1, 0)).x + 0.92 + mod(which, 3) * 0.13 + noise(i, 7) * 0.12), 1)
   return { at: spotAt, a: tint, b: more }
 }, s => {
-  return vec4((s.b.rgb + 0.25) * exp(-dot(s.a.xy, s.a.xy) * 1.6) * s.a.z * 0.85, 1)
+  if (s.a.w > 0.5) {
+    const r = length(s.a.xy)
+    return vec4(s.b.rgb * (exp(-pow(abs(r - 0.86) * 15, 2)) * 0.42 + smoothstep(0.9, 0, r) * 0.1) * s.a.z * s.a.z, 1)
+  }
+  return vec4((s.b.rgb + 0.3) * exp(-dot(s.a.xy, s.a.xy) * 1.6) * s.a.z, 1)
 })
 
 // You: core, shield and charge.
@@ -270,20 +282,27 @@ const hero = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: 
   const me = you.at(vec2(0, 0))
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
-  const spotAt = vec2(place(me.x + cx * 0.075, me.y + cy * 0.075))
+  const spotAt = vec2(place(me.x + cx * 0.088, me.y + cy * 0.088))
   const tint = vec4(cx, cy, you.at(vec2(2, 0)).w, 1 - 0.7 * smoothstep(0.8, 2, you.at(vec2(1, 0)).x))
   const more = vec4(pal(game.at(vec2(1, 0)).x + 0.45), atan(you.at(vec2(2, 0)).y - me.y, you.at(vec2(2, 0)).x - me.x))
   return { at: spotAt, a: tint, b: more }
 }, s => {
   const r = length(s.a.xy)
   const a = atan(s.a.y, s.a.x)
-  const turned = a - s.b.w
-  const ship = length(vec2(s.a.x * cos(s.b.w) + s.a.y * sin(s.b.w), (s.a.y * cos(s.b.w) - s.a.x * sin(s.b.w)) * 1.6))
-  const core = smoothstep(0.4, 0.33, ship)
-  const ring = exp(-pow(abs(r - 0.56) * 28, 2))
+  // A slim fighter that turns towards its target: hull, swept wings, canopy, one hot engine.
+  const x = s.a.x * cos(s.b.w) + s.a.y * sin(s.b.w)
+  const y = abs(s.a.y * cos(s.b.w) - s.a.x * sin(s.b.w))
+  const spine = max(y - (0.44 - x) * 0.2, -x - 0.34)
+  const wing = max(max(y - 0.4, y * 0.85 + x - 0.16), -x - 0.36 + y * 0.35)
+  const d = min(spine, wing)
+  const solid = smoothstep(0.02, -0.02, d)
+  const line = exp(-pow(abs(d + 0.012) * 46, 2))
+  const canopy = smoothstep(0.02, -0.02, length(vec2((x - 0.08) * 0.42, y)) - 0.05)
+  const burn = exp(-length(vec2((x + 0.42) * 3.2, y * 9)) * 1.7)
+  const ring = exp(-pow(abs(r - 0.66) * 34, 2))
   const loaded = step(a / 6.2832 + 0.5, s.a.z)
-  const beak = exp(-pow(abs(r - 0.4) * 20, 2)) * smoothstep(0.5, 0.9, cos(turned))
-  return vec4((s.b.rgb * (exp(-r * 4) * 0.4 + smoothstep(0.58, 0.5, r) * 0.35 + ring * (0.15 + 0.85 * loaded) + beak) + core * 0.75) * smoothstep(1, 0.8, r) * s.a.w, 1)
+  const shade = 0.3 + 0.35 * smoothstep(0.3, 0, y) + 0.2 * smoothstep(-0.3, 0.4, x)
+  return vec4((s.b.rgb * (exp(-r * 4) * 0.22 + ring * (0.12 + 0.8 * loaded) + line * 0.5 + burn * 1.1) + solid * shade * (1 - canopy * 0.8) + s.b.rgb * canopy * 0.7 + burn * 0.5) * smoothstep(1, 0.8, r) * s.a.w, 1)
 })
 
 // Bloom: two light passes.
@@ -302,6 +321,17 @@ const bloom = buffer({ scale: 0.25, float: 16 }, p => {
     sum = vec3(sum + haze.sample(vec2(p.uv.x, p.uv.y + i * 0.0055)).rgb * exp(-i * i * 0.13))
   }
   return vec4(sum * 0.21, 1)
+})
+
+// A wide, faint halo around the brightest things.
+const aura = buffer({ scale: 0.125, float: 16 }, p => {
+  let sum = vec3(0, 0, 0)
+  for (let i = 0; i < 14; i++) {
+    const far = 0.012 + i * 0.0105
+    const spot = vec2(p.uv.x + cos(i * 2.4) * far / ratio(), p.uv.y + sin(i * 2.4) * far)
+    sum = vec3(sum + bloom.sample(spot).rgb * (1.15 - i * 0.07))
+  }
+  return vec4(sum * 0.105, 1)
 })
 
 // Seven-segment digits. q.x counts the digits, q.y runs from 0 to 1.
@@ -327,7 +357,7 @@ const digits = (q: vec2, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: hull, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: hull, blend: 'over', clear: true }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tallness = min(0.055, (1 - from) * ratio() * 0.27)
   const hx = (mod(v, 2) * 2 - 1) * 2.4
@@ -350,9 +380,9 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: h
   const pip = x / 0.25 + 5
   const pipOn = floor(pip) >= 0 && floor(pip) < 10 ? (floor(pip) < now.y ? 1 : 0.16) : 0
   const dots = pipOn * smoothstep(0.34, 0.22, length(vec2(fract(pip) - 0.5, (y - 1.3) * 4)))
-  const plate = smoothstep(1.2, 0.7, length(vec2(x / 1.95, (y - 0.4) / 1.35)))
+  const plate = smoothstep(1.25, 0.1, length(vec2(x / 1.95, (y - 0.4) / 1.35)))
   const ink = vec3(mix(pal(mood.x + 0.45) * (1.1 + mood.w * 0.5), vec3(0.5, 0.53, 0.68), small) * lit + pal(mood.x + 0.45) * (step3 + mark) + pal(pip * 0.05 + mood.x) * dots)
-  return vec4(clamp(ink, 0, 1), max(plate * 0.72, clamp(lit + dots + step3 + mark, 0, 1)))
+  return vec4(clamp(ink, 0, 1), max(plate * 0.6, clamp(lit + dots + step3 + mark, 0, 1)))
 })
 
 // The whole picture, before the flicker guard.
@@ -371,7 +401,7 @@ const full = buffer({}, p => {
   const pull = 0.022 * exp(-d * d * 22)
   const q = vec2(vec2(x, y) - to / max(d, 0.02) * pull + vec2(x - mid.x, y - mid.y) / max(e, 0.05) * hit * 0.02)
   const g = vec2(abs(fract(q * 17) - 0.5))
-  const line = smoothstep(0.455, 0.5, max(g.x, g.y))
+  const line = smoothstep(0.468, 0.496, max(g.x, g.y)) + 0.22 * smoothstep(0.36, 0.5, max(g.x, g.y))
   const dots = smoothstep(0.12, 0.05, length(vec2(0.5 - g.x, 0.5 - g.y)))
   let nx = q.x * 2.4
   let ny = q.y * 2.4
@@ -382,12 +412,12 @@ const full = buffer({}, p => {
   const fog = pow(0.5 + 0.5 * sin(nx * 1.4 + ny), 2)
   let color = vec3(vec3(0.008, 0.01, 0.03) + pal(hue + 0.6 + fog * 0.2) * fog * 0.17)
   const lamp = exp(-d * 3.4)
-  color = vec3(color + pal(hue + 0.5 + d * 0.25) * (line * (0.07 + lamp * 0.4) + dots * (0.12 + lamp * 0.5)))
+  color = vec3(color + pal(hue + 0.5 + d * 0.25) * (line * (0.055 + lamp * 0.34) + dots * (0.12 + lamp * 0.6)))
   color = vec3(color + mix(pal(hue + 0.45), vec3(1, 1, 1), 0.3) * hit * 0.55)
   const mood = game.at(vec2(1, 0))
   const solid2 = hull.sample(p.uv)
   color = vec3(color * (1 - solid2.a) + solid2.rgb)
-  color = vec3(color + glow.sample(p.uv).rgb + bloom.sample(p.uv).rgb * 0.75)
+  color = vec3(color + glow.sample(p.uv).rgb + bloom.sample(p.uv).rgb * 0.6 + aura.sample(p.uv).rgb * 0.8)
 
   // Dark only where words have no box of their own: the sidebar and the message box.
   const side = smoothstep(300, 270, p.point.x) * step(700, size.x) * 0.72
@@ -395,44 +425,56 @@ const full = buffer({}, p => {
   color = vec3(color * (1 - max(side, boxed)))
   color = vec3(color + vec3(0.75, 0.03, 0.12) * mood.y * 0.4 * smoothstep(0.35, 0.8, length(vec2(p.uv - 0.5))))
   const grain = noise(p.pixel.x * 0.013, p.pixel.y * 0.017) - 0.5
-  color = vec3(color / (1 + color * 0.24) + grain * 0.012)
+  color = vec3(color * (color * 2.51 + 0.12) / (color * (color * 2.43 + 0.59) + 0.17))
+  color = vec3(mix(vec3(dot(color, vec3(0.25, 0.6, 0.15))), color, 1.16) + grain * 0.012)
   return vec4(clamp(color, 0, 1), 1)
 })
 
 // Real flicker guard: counts how often each point swings between light and dark.
 // x last extreme, y direction, z recent swings.
-const guard: Buffer = buffer({ scale: 0.5, float: 16 }, p => {
+const guard: Buffer = buffer({ scale: 0.34, float: 16 }, p => {
   const old = guard.at(p.cell)
   const c = vec3(full.sample(p.uv).rgb)
   const v = dot(c * c, vec3(0.4, 0.62, 0.3))
   const count = old.z * exp(-dt)
   if (old.y >= 0) {
-    if (old.x - v > 0.045) {
+    if (old.x - v > 0.05) {
       return vec4(v, -1, min(count + 1, 9), 1)
     }
     return vec4(max(old.x, v), 1, count, 1)
   }
-  if (v - old.x > 0.045) {
+  if (v - old.x > 0.05) {
     return vec4(v, 1, min(count + 1, 9), 1)
   }
   return vec4(min(old.x, v), -1, count, 1)
 })
 
-// A slow average of the picture: it stands in for the points that flicker.
-const slow: Buffer = buffer({ scale: 0.5, float: 16 }, p => {
-  const old = slow.at(p.cell)
-  return vec4(vec3(mix(old.rgb, full.sample(p.uv).rgb, old.a < 0.5 ? 1 : 1 - exp(-dt * 1.6))), 1)
+// Where it flickers too much, spread softly so that no edge shows.
+const calm = buffer({ scale: 0.25, float: 16 }, p => {
+  let sum = 0
+  for (let i = -1; i < 2; i++) {
+    for (let j = -1; j < 2; j++) {
+      sum += smoothstep(2.2, 4, guard.sample(vec2(p.uv.x + i * 0.013 / ratio(), p.uv.y + j * 0.013)).z) * (i * j == 0 ? 1.4 : 0.8)
+    }
+  }
+  return vec4(min(sum * 0.16, 1), 0, 0, 1)
+})
+
+// Too much flicker: there the light changes more slowly, like a trail on film. Everything else is shown at once.
+const shown: Buffer = buffer({ float: 16 }, p => {
+  // What you steer stays sharp, unless you shake it.
+  const me = you.at(vec2(0, 0))
+  const far = length(vec2(max(abs((p.uv.x - 0.5) * ratio() - me.x) - 0, 0), p.uv.y - me.y))
+  const own = smoothstep(0.026 + 0.02, 0.026, far) * smoothstep(0.7, 0.3, you.at(vec2(1, 0)).x)
+  const hudZone = smoothstep(composer.z, composer.z + 0.03, p.uv.x) * step(0.1, composer.z) * smoothstep(composer.w + 0.08, composer.w + 0.03, p.uv.y) * smoothstep(0.5, 0.85, hull.sample(p.uv).a)
+  const wild = smoothstep(0, 1, calm.sample(p.uv).x) * (1 - hudZone) * (1 - own)
+  const old = shown.at(p.cell)
+  return vec4(vec3(mix(old.rgb, full.at(p.cell).rgb, old.a < 0.5 ? 1 : 1 - wild * exp(-dt * 3.6))), 1)
 })
 
 export default shader({
   fps: 60,
-  passes: [you, bolts, foes, game, glow, hull, swarm, fire, sparks, hero, hud, haze, bloom, full, guard, slow, picture(p => {
-    // What you steer stays sharp, unless you shake it.
-    const me = you.at(vec2(0, 0))
-    const far = length(vec2(max(abs((p.uv.x - 0.5) * ratio() - me.x) - 0, 0), p.uv.y - me.y))
-    const own = smoothstep(0.026 + 0.02, 0.026, far) * smoothstep(0.7, 0.3, you.at(vec2(1, 0)).x)
-    const hudZone = smoothstep(composer.z, composer.z + 0.03, p.uv.x) * step(0.1, composer.z) * smoothstep(composer.w + 0.08, composer.w + 0.03, p.uv.y)
-    const wild = smoothstep(2.6, 4.2, guard.sample(p.uv).z) * (1 - hudZone) * (1 - own)
-    return vec4(vec3(mix(full.sample(p.uv).rgb, slow.sample(p.uv).rgb, wild)), 1)
+  passes: [you, bolts, foes, game, glow, hull, swarm, fire, sparks, hero, hud, haze, bloom, aura, full, guard, calm, shown, picture(p => {
+    return vec4(shown.sample(p.uv).rgb, 1)
   })],
 })

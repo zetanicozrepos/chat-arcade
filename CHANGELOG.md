@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0
+
+- Every game looks better: richer light and color, sharper edges, and no more jagged marks where things move fast.
+- New art. Rain has a street of light trails, Tower has glass floors with lit rooms, Crystals has real refraction, Vortex has neon seams and gates, Serpent has scales, fins and a reef, Swarm has a new ship and glass enemies, Slash has craters and fireflies, Orbit has city lights, Dunes has a second world in the sky.
+- Two sessions open at the same time no longer undo each other's settings.
+- If your desktop picture or your photo can't be read, the bar now says so. Until now a missing desktop picture was silent.
+- `/arcade lang`, `/arcade pause` and `/arcade background photo` tell you when they can't do what you asked.
+
 ## 1.2.0
 
 - Replies start as see-through as the app allows. Panels in Settings makes them more solid.

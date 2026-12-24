@@ -42,8 +42,8 @@ const mouse = (): vec3 => {
   return spot
 }
 
-const glow = buffer({})
-const hull = buffer({})
+const glow = buffer({ float: 16 })
+const hull = buffer({ scale: 1.5 })
 
 // The play field: the part of the window that holds the chat, without the sidebar. x is its middle, y its width.
 const field = (): vec2 => {
@@ -176,7 +176,7 @@ const sky = buffer({ scale: 0.4, float: 16 }, p => {
   let color = vec3(mix(dusk, night, high))
   const sunY = 0.42 - lift * 0.006
   const d = length(vec2(x - 0.42, p.uv.y - sunY))
-  const slats = smoothstep(0.1, 0.35, abs(fract((p.uv.y - sunY) * 34) - 0.5) + smoothstep(-0.12, 0.08, p.uv.y - sunY) * 0.4)
+  const slats = smoothstep(0.02, 0.3, abs(fract((p.uv.y - sunY) * 34) - 0.5) + smoothstep(-0.12, 0.08, p.uv.y - sunY) * 0.4)
   color = vec3(color + vec3(1, 0.42, 0.24) * smoothstep(0.2, 0.195, d) * slats * 0.75 + vec3(1, 0.3, 0.3) * exp(-d * 4.5) * 0.34)
   for (let k = 0; k < 4; k++) {
     let cx = x * (2.2 - k * 0.35) + time * (0.012 + k * 0.007) + k * 3.7
@@ -226,15 +226,40 @@ const slabs = shapes({ count: 18, instances: 18, cover: 1, draw: 'triangles', in
   const sy = face < 0.5 ? 1 : t
   const spotAt = vec2(iso(b.x + sx, y + sy * 0.98, b.y + sz, eye.x) * show - (1 - show) * 3)
   const lit = face < 0.5 ? 1 : face < 1.5 ? 0.42 : 0.7
-  const tint = vec4(pal(level * 0.05 + 0.86) * lit * (0.62 + 0.1 * mod(level, 2)) + (face < 0.5 ? 0.1 : 0), face)
-  const more = vec4(s, t, i < 15.5 ? step(14.5, i) : 0, smoothstep(now.x - 13, now.x - 5, level))
+  // The rooms light up once a floor is in place.
+  const home = i < 14.5 ? 1 : i < 15.5 ? smoothstep(0.1, 0.7, now.w) : 0
+  const tint = vec4(pal(level * 0.05 + 0.86) * lit * (0.66 + 0.06 * mod(level, 2)), face + 4 * mod(level, 60) + home * 0.4)
+  const more = vec4(s, t, (i < 15.5 ? step(14.5, i) : 0) + 2 * floor((face < 0.5 ? 1 : face < 1.5 ? b.w : b.z) * 40), smoothstep(now.x - 13, now.x - 5, level))
   return { at: spotAt, a: tint, b: more }
 }, s => {
   const mood = game.at(vec2(1, 0))
+  const face = mod(floor(s.a.w + 0.05), 4)
+  const level = floor((s.a.w + 0.05) / 4)
+  const home = clamp((fract(s.a.w + 0.05) - 0.05) * 2.5, 0, 1)
+  const wide = floor(s.b.z / 2) / 40
+  const last = s.b.z - floor(s.b.z / 2) * 2
   const near = min(min(s.b.x, 1 - s.b.x), min(s.b.y, 1 - s.b.y))
-  const edge = exp(-near * 30)
-  const glossy = smoothstep(0.3, 1, s.b.x + s.b.y - 0.6) * step(s.a.w, 0.5) * 0.12
-  const ink = vec3(s.a.rgb * (0.75 + edge * 0.7) + glossy + s.b.z * mood.w * 0.4)
+  const edge = exp(-near * 34)
+  let ink = vec3(s.a.rgb)
+  if (face < 0.5) {
+    // The roof: a pale deck with a lit border and the sky sliding over it.
+    const inner = exp(-pow(abs(near - 0.09) * 60, 2))
+    const sheen = smoothstep(0.25, 1.1, s.b.x * 0.7 + s.b.y * 0.6)
+    ink = vec3(ink * (0.72 + sheen * 0.42) + vec3(1, 0.72, 0.6) * sheen * 0.13 + ink * inner * 0.55 + edge * 0.3 + last * mood.w * 0.4)
+  } else {
+    // The sides: glass floors at dusk, some rooms still lit.
+    const count = max(floor(wide * 6.5 + 0.5), 1)
+    const col = s.b.x * count
+    const row = s.b.y * 2
+    const room = noise(floor(col) + face * 17, level * 3 + floor(row))
+    const pane = smoothstep(0.44, 0.36, abs(fract(col) - 0.5)) * smoothstep(0.42, 0.32, abs(fract(row) - 0.5)) * smoothstep(0.02, 0.06, near)
+    const dusk = 0.75 + 0.5 * s.b.y
+    const mirror = vec3(mix(vec3(0.16, 0.07, 0.24), vec3(0.95, 0.42, 0.42), smoothstep(0.1, 1, s.b.y * 0.6 + s.b.x * 0.4) * (face > 1.5 ? 0.35 : 0.8)))
+    const lamp = step(0.6, room) * home
+    const glassInk = vec3(mix(vec3(mirror * 0.42 + s.a.rgb * 0.35), vec3(1, 0.78, 0.46) * (0.7 + room * 0.45), lamp))
+    ink = vec3(mix(vec3(ink * dusk), glassInk, pane * (0.25 + 0.63 * home)) + s.a.rgb * edge * 0.5 + smoothstep(0.93, 1, s.b.y) * 0.22)
+    ink = vec3(ink * (0.55 + 0.45 * smoothstep(0, 0.16, s.b.y)) + last * mood.w * s.a.rgb * 0.3)
+  }
   const fade = 0.25 + 0.75 * s.b.w
   return vec4(clamp(ink, 0, 1) * fade, 1)
 })
@@ -260,7 +285,7 @@ const haze = buffer({ scale: 0.25, float: 16 }, p => {
   let sum = vec3(0, 0, 0)
   for (let i = -4; i < 5; i++) {
     const spot = vec2(p.uv.x + i * 0.0055 / ratio(), p.uv.y)
-    sum = vec3(sum + (glow.sample(spot).rgb + hull.sample(spot).rgb * 0.3) * exp(-i * i * 0.13))
+    sum = vec3(sum + (glow.sample(spot).rgb + max(vec3(sky.sample(spot).rgb - 0.62), vec3(0, 0, 0)) * 0.7 + hull.sample(spot).rgb * 0.3) * exp(-i * i * 0.13))
   }
   return vec4(sum * 0.21, 1)
 })
@@ -271,6 +296,17 @@ const bloom = buffer({ scale: 0.25, float: 16 }, p => {
     sum = vec3(sum + haze.sample(vec2(p.uv.x, p.uv.y + i * 0.0055)).rgb * exp(-i * i * 0.13))
   }
   return vec4(sum * 0.21, 1)
+})
+
+// A wide, faint halo around the brightest things.
+const aura = buffer({ scale: 0.125, float: 16 }, p => {
+  let sum = vec3(0, 0, 0)
+  for (let i = 0; i < 14; i++) {
+    const far = 0.012 + i * 0.0105
+    const spot = vec2(p.uv.x + cos(i * 2.4) * far / ratio(), p.uv.y + sin(i * 2.4) * far)
+    sum = vec3(sum + bloom.sample(spot).rgb * (1.15 - i * 0.07))
+  }
+  return vec4(sum * 0.105, 1)
 })
 
 // Seven-segment digits. q.x counts the digits, q.y runs from 0 to 1.
@@ -319,9 +355,9 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: h
   const pip = x / 0.25 + 5
   const pipOn = floor(pip) >= 0 && floor(pip) < 10 ? (floor(pip) < now.y ? 1 : 0.16) : 0
   const dots = pipOn * smoothstep(0.34, 0.22, length(vec2(fract(pip) - 0.5, (y - 1.3) * 4)))
-  const plate = smoothstep(1.2, 0.7, length(vec2(x / 1.95, (y - 0.4) / 1.35)))
+  const plate = smoothstep(1.25, 0.1, length(vec2(x / 1.95, (y - 0.4) / 1.35)))
   const ink = vec3(mix(pal(mood.x + 0.45) * (1.1 + mood.w * 0.5), vec3(0.5, 0.53, 0.68), small) * lit + pal(mood.x + 0.45) * (step3 + mark) + pal(pip * 0.05 + mood.x) * dots)
-  return vec4(clamp(ink, 0, 1), max(plate * 0.72, clamp(lit + dots + step3 + mark, 0, 1)))
+  return vec4(clamp(ink, 0, 1), max(plate * 0.6, clamp(lit + dots + step3 + mark, 0, 1)))
 })
 
 // The whole picture, before the flicker guard.
@@ -336,7 +372,7 @@ const full = buffer({}, p => {
   const mood = game.at(vec2(1, 0))
   const solid2 = hull.sample(p.uv)
   color = vec3(color * (1 - solid2.a) + solid2.rgb)
-  color = vec3(color + glow.sample(p.uv).rgb + bloom.sample(p.uv).rgb * 0.75)
+  color = vec3(color + glow.sample(p.uv).rgb + bloom.sample(p.uv).rgb * 0.6 + aura.sample(p.uv).rgb * 0.8)
 
   // Dark only where words have no box of their own: the sidebar and the message box.
   const side = smoothstep(300, 270, p.point.x) * step(700, size.x) * 0.72
@@ -344,40 +380,52 @@ const full = buffer({}, p => {
   color = vec3(color * (1 - max(side, boxed)))
   color = vec3(color + vec3(0.75, 0.03, 0.12) * mood.y * 0.4 * smoothstep(0.35, 0.8, length(vec2(p.uv - 0.5))))
   const grain = noise(p.pixel.x * 0.013, p.pixel.y * 0.017) - 0.5
-  color = vec3(color / (1 + color * 0.24) + grain * 0.012)
+  color = vec3(color * (color * 2.51 + 0.12) / (color * (color * 2.43 + 0.59) + 0.17))
+  color = vec3(mix(vec3(dot(color, vec3(0.25, 0.6, 0.15))), color, 1.16) + grain * 0.012)
   return vec4(clamp(color, 0, 1), 1)
 })
 
 // Real flicker guard: counts how often each point swings between light and dark.
 // x last extreme, y direction, z recent swings.
-const guard: Buffer = buffer({ scale: 0.5, float: 16 }, p => {
+const guard: Buffer = buffer({ scale: 0.34, float: 16 }, p => {
   const old = guard.at(p.cell)
   const c = vec3(full.sample(p.uv).rgb)
   const v = dot(c * c, vec3(0.4, 0.62, 0.3))
   const count = old.z * exp(-dt)
   if (old.y >= 0) {
-    if (old.x - v > 0.045) {
+    if (old.x - v > 0.05) {
       return vec4(v, -1, min(count + 1, 9), 1)
     }
     return vec4(max(old.x, v), 1, count, 1)
   }
-  if (v - old.x > 0.045) {
+  if (v - old.x > 0.05) {
     return vec4(v, 1, min(count + 1, 9), 1)
   }
   return vec4(min(old.x, v), -1, count, 1)
 })
 
-// A slow average of the picture: it stands in for the points that flicker.
-const slow: Buffer = buffer({ scale: 0.5, float: 16 }, p => {
-  const old = slow.at(p.cell)
-  return vec4(vec3(mix(old.rgb, full.sample(p.uv).rgb, old.a < 0.5 ? 1 : 1 - exp(-dt * 1.6))), 1)
+// Where it flickers too much, spread softly so that no edge shows.
+const calm = buffer({ scale: 0.25, float: 16 }, p => {
+  let sum = 0
+  for (let i = -1; i < 2; i++) {
+    for (let j = -1; j < 2; j++) {
+      sum += smoothstep(2.6, 4.8, guard.sample(vec2(p.uv.x + i * 0.013 / ratio(), p.uv.y + j * 0.013)).z) * (i * j == 0 ? 1.4 : 0.8)
+    }
+  }
+  return vec4(min(sum * 0.16, 1), 0, 0, 1)
+})
+
+// Too much flicker: there the light changes more slowly, like a trail on film. Everything else is shown at once.
+const shown: Buffer = buffer({ float: 16 }, p => {
+  const hudZone = smoothstep(composer.z, composer.z + 0.03, p.uv.x) * step(0.1, composer.z) * smoothstep(composer.w + 0.08, composer.w + 0.03, p.uv.y) * smoothstep(0.5, 0.85, hull.sample(p.uv).a)
+  const wild = smoothstep(0, 1, calm.sample(p.uv).x) * (1 - hudZone)
+  const old = shown.at(p.cell)
+  return vec4(vec3(mix(old.rgb, full.at(p.cell).rgb, old.a < 0.5 ? 1 : 1 - wild * exp(-dt * 11))), 1)
 })
 
 export default shader({
   fps: 60,
-  passes: [move, stack, game, sky, glow, hull, slabs, ring, hud, haze, bloom, full, guard, slow, picture(p => {
-    const hudZone = smoothstep(composer.z, composer.z + 0.03, p.uv.x) * step(0.1, composer.z) * smoothstep(composer.w + 0.08, composer.w + 0.03, p.uv.y)
-    const wild = smoothstep(2.6, 4.2, guard.sample(p.uv).z) * (1 - hudZone)
-    return vec4(vec3(mix(full.sample(p.uv).rgb, slow.sample(p.uv).rgb, wild)), 1)
+  passes: [move, stack, game, sky, glow, hull, slabs, ring, hud, haze, bloom, aura, full, guard, calm, shown, picture(p => {
+    return vec4(shown.sample(p.uv).rgb, 1)
   })],
 })

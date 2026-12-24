@@ -1,6 +1,6 @@
 # Report
 
-What Chat Arcade 1.2.0 contains, and what was checked.
+What Chat Arcade 1.3.0 contains, and what was checked.
 
 ## Features
 
@@ -17,17 +17,17 @@ What Chat Arcade 1.2.0 contains, and what was checked.
 
 ## How the picture is kept calm
 
-A game behind text must not flash. Each one has three stages: the full picture, a counter that notes how often each point changes brightness, and a slow average that replaces the points that change too often. In Dunes the bird is left out of the counter, so it stays sharp.
+A game behind text must not flash. A counter notes how often each point changes between light and dark. Where that happens too often, the light changes more slowly, like a trail on film. Everything else is shown at once. What you steer in Rain and Dunes, and the score, stay sharp.
 
 ## Checks
 
 | Check | Result |
 |---|---|
 | `claude plugin validate .` | Passed. All ten shaders compile |
-| `claude plugin test .` | 10 passed, 0 failed |
+| `claude plugin test .` | 12 passed, 0 failed |
 | TypeScript, strict | No errors |
 | Every game run in a WebGL2 page at 1280 by 800, by itself, with a moving mouse and with fast shaking, at a low and a high score | They play, score and draw with no console errors |
-| Time to send one frame to the graphics card on the test PC | 0.1 to 0.5 ms. The app's own estimate allows 60 frames a second on a fast card |
+| Time to send one frame to the graphics card on the test PC | 0.2 to 0.7 ms. The app's own estimate allows 60 frames a second on a fast card |
 | Music and effects of the ten games given to the real desktop app at volumes 1, 3 and 5 | 30 of 30 accepted. Not judged by ear |
 | Install from the public link, then compare with this repository | It installs and loads |
 | Flicker | See below |
@@ -38,18 +38,18 @@ The meter counts the points that change brightness more than three times in a se
 
 | Game | Worst case, pixels |
 |---|---|
-| Horizon | 3,072 |
-| Rain | 3,376 |
-| Orbit | 6,864 |
-| Slash | 7,216 |
-| Dunes | 10,608 |
-| Swarm | 3,664 |
-| Crystals | 4,880 |
-| Serpent | 4,640 |
-| Vortex | 5,616 |
-| Tower | 6,992 |
+| Horizon | 7,632 |
+| Rain | 9,056 |
+| Orbit | 6,736 |
+| Slash | 8,208 |
+| Dunes | 6,768 |
+| Swarm | 6,272 |
+| Crystals | 9,840 |
+| Serpent | 5,136 |
+| Vortex | 2,432 |
+| Tower | 8,752 |
 
-Dunes is a little over the target and about half of the guideline.
+All ten are under the target.
 
 This is a home-made measurement, not a medical certificate. If you are sensitive to flashing light, use Pause.
 

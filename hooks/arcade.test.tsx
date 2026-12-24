@@ -26,12 +26,17 @@ const moduleOf = (shader: unknown) => String((shader as { props: { module: strin
 const world = (on: On) => {
   const memory = new Map<string, unknown>()
   const looks: ThemeSetArgs[] = []
-  const now = { id: 'a' }
+  // isBare: a computer whose desktop picture can't be read, such as a Mac.
+  const now = { id: 'a', isBare: false }
   on('session.id', () => ({ value: now.id }) as never)
   on('store.get', (_, e) => ({ value: memory.get(e.key) }) as never)
   on('store.set', (_, e) => {
     memory.set(e.key, e.value)
     return { value: { isSet: true, version: 1 } } as never
+  })
+  on('store.delete', (_, e) => {
+    memory.delete(e.key)
+    return { value: { isDeleted: true, version: 0 } } as never
   })
   on('theme.set', (_, e) => {
     looks.push(e as unknown as ThemeSetArgs)
@@ -39,7 +44,7 @@ const world = (on: On) => {
   })
   on('tool.register', (_, e) => ({ value: { tool: `mcp__chat-arcade__${e.name}` } }) as never)
   // Blue, green, red and a spare byte for each dot, as Windows answers.
-  on('process.run', (_, e) => ({ value: { exitCode: JSON.stringify(e).includes('gone.jpg') ? 1 : 0, stdout: 'wLCgAMCwoADAsKAA'.repeat(JSON.stringify(e).includes('192') ? 7680 : 1000 / 3) + (JSON.stringify(e).includes('192') ? '' : 'wLCgAA=='), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
+  on('process.run', (_, e) => ({ value: { exitCode: JSON.stringify(e).includes('gone.jpg') || now.isBare ? 1 : 0, stdout: 'wLCgAMCwoADAsKAA'.repeat(JSON.stringify(e).includes('192') ? 7680 : 1000 / 3) + (JSON.stringify(e).includes('192') ? '' : 'wLCgAA=='), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
   on('command.register', () => ({ value: undefined }) as never)
   on('session.start', () => ({ cwd: 'C:/test' }) as never)
   return { memory, looks, now }
@@ -216,4 +221,34 @@ test('a busy picture still fits what the app takes', async () => {
   }
   const drawing = traced(cells)
   expect(drawing === undefined || drawing.length < 131_072).toBe(true)
+})
+
+test('two open sessions do not undo each other\'s settings', async ($, on) => {
+  const { memory } = world(on)
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const kept = () => memory.get('settings') as Record<string, unknown>
+  await $.command.run({ command: 'arcade', args: 'music 4' } as never)
+  // Another session turns the effects off and picks Italian.
+  memory.set('settings', { ...kept(), effects: 0, lang: 'it' })
+  await $.command.run({ command: 'arcade', args: 'music 2' } as never)
+  expect(kept().music).toBe(2)
+  expect(kept().effects).toBe(0)
+  expect(kept().lang).toBe('it')
+})
+
+test('commands say what is wrong instead of pretending', async ($, on) => {
+  const { memory, now } = world(on)
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const say = async (args: string) => String(((await $.command.run({ command: 'arcade', args } as never)) as { text?: string }).text)
+  expect((await say('lang french')).includes('/arcade lang en')).toBe(true)
+  expect((await say('background photo')).includes('/arcade photo')).toBe(true)
+  expect(memory.get('background:a')).toBe(undefined)
+  expect((await say('music loud')).includes('0 to 5')).toBe(true)
+  expect((await say('nonsense')).includes('horizon')).toBe(true)
+  await say('background night')
+  expect((await say('pause')).includes('No game')).toBe(true)
+  now.isBare = true
+  expect((await say('background glass')).includes('desktop picture')).toBe(true)
+  expect((await say('photo C:/pictures/gone.jpg')).includes('path')).toBe(true)
+  expect((await say('background games')).includes('games')).toBe(true)
 })

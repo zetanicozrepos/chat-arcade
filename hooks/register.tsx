@@ -66,8 +66,8 @@ const GAMES = [
 ] as const
 
 const WORDS = {
-  en: { settings: 'Settings', close: 'Close', music: 'Music', effects: 'Effects', glass: 'Panels', play: 'Resume game', pause: 'Pause game', off: 'off', clear: 'clear', hint: 'To hear it, turn on the speaker in the title bar.', of: 'of', behind: 'Games behind the chat', calm: 'Calm background', room: 'Game room', color: 'Color', apply: 'use it', picture: 'Picture', missing: 'That picture can’t be read. Check the path.' },
-  it: { settings: 'Impostazioni', close: 'Chiudi', music: 'Musica', effects: 'Effetti', glass: 'Pannelli', play: 'Riprendi gioco', pause: 'Pausa gioco', off: 'spento', clear: 'trasparenti', hint: 'Per sentirlo, accendi l’altoparlante nella barra del titolo.', of: 'di', behind: 'Giochi dietro la chat', calm: 'Sfondo calmo', room: 'Sala giochi', color: 'Colore', apply: 'usa', picture: 'Foto', missing: 'Non riesco a leggere quella foto. Controlla il percorso.' },
+  en: { settings: 'Settings', close: 'Close', music: 'Music', effects: 'Effects', glass: 'Panels', play: 'Resume game', pause: 'Pause game', off: 'off', clear: 'clear', hint: 'To hear it, turn on the speaker in the title bar.', of: 'of', behind: 'Games behind the chat', calm: 'Calm background', room: 'Game room', color: 'Color', apply: 'use it', picture: 'Picture', missing: 'That picture can’t be read. Check the path.', bare: 'Your desktop picture can’t be read here, so this is the aurora.', ask: 'Say which picture: /arcade photo C:\\Pictures\\sea.jpg' },
+  it: { settings: 'Impostazioni', close: 'Chiudi', music: 'Musica', effects: 'Effetti', glass: 'Pannelli', play: 'Riprendi gioco', pause: 'Pausa gioco', off: 'spento', clear: 'trasparenti', hint: 'Per sentirlo, accendi l’altoparlante nella barra del titolo.', of: 'di', behind: 'Giochi dietro la chat', calm: 'Sfondo calmo', room: 'Sala giochi', color: 'Colore', apply: 'usa', picture: 'Foto', missing: 'Non riesco a leggere quella foto. Controlla il percorso.', bare: 'Qui non riesco a leggere lo sfondo del desktop, quindi vedi l’aurora.', ask: 'Dimmi quale foto: /arcade photo C:\\Pictures\\mare.jpg' },
 }
 
 const TOP = 5
@@ -94,6 +94,9 @@ let background: BackgroundId = 'games'
 let pictures: { glass?: string; photo?: string } = {}
 let scene = SCENE
 let note = ''
+// Changes made here that are not in the store yet.
+let unsaved: Partial<Settings> = {}
+let saving = 0
 
 const isGame = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 0 && Number(n) < GAMES.length
 
@@ -132,41 +135,40 @@ async function play($: EngineInterface, number: number) {
 }
 
 // Reads the picture a background needs, once, and builds the scene.
-async function prepare($: EngineInterface): Promise<boolean> {
-  let isRead = true
-  if (background === 'glass' || background === 'photo') {
-    const id = background
-    const drawing = await readPicture($, id, settings.picture)
+async function prepare($: EngineInterface) {
+  const id = background
+  // A photo with no path yet has nothing to read.
+  if (id === 'glass' || (id === 'photo' && settings.picture !== '')) {
+    const path = settings.picture
+    const drawing = await readPicture($, id, path)
+    // The person may have moved on while the picture was being read.
+    if (background !== id || (id === 'photo' && settings.picture !== path)) return
     if (drawing !== undefined) {
       pictures = { ...pictures, [id]: drawing }
       await $.store.set(`scene:${id}`, drawing)
-    } else {
-      isRead = false
+    } else if (id === 'photo') {
+      note = WORDS[settings.lang].missing
+      pictures = { glass: pictures.glass }
+      await $.store.delete('scene:photo')
+    } else if (pictures.glass === undefined) {
+      note = WORDS[settings.lang].bare
     }
   }
   scene = sceneOf(look())
-  return isRead
+  $.ui.invalidate('ui.render')
 }
 
 // Puts a background on this session, and on the ones opened after it.
-async function dress($: EngineInterface, id: BackgroundId) {
+async function dress($: EngineInterface, id: BackgroundId, more: Partial<Settings> = {}) {
   background = id
   note = ''
+  const saved = save($, { ...more, background: id })
   scene = sceneOf(look())
   $.ui.invalidate('ui.render')
-  settings = { ...settings, background: id }
-  await $.store.set('settings', settings)
+  await saved
   await $.store.set(`background:${await $.session.id()}`, id)
   await paint($)
-  // A photo with no path yet has nothing to read.
-  if (id === 'photo' && settings.picture === '') return
-  const isRead = await prepare($)
-  if (!isRead && id === 'photo') {
-    note = WORDS[settings.lang].missing
-    pictures = { glass: pictures.glass }
-    scene = sceneOf(look())
-  }
-  $.ui.invalidate('ui.render')
+  await prepare($)
 }
 
 const turn = ($: EngineInterface, step: number) => {
@@ -175,25 +177,43 @@ const turn = ($: EngineInterface, step: number) => {
 }
 
 async function change($: EngineInterface, next: Partial<Settings>) {
-  settings = { ...settings, ...next }
+  const saved = save($, next)
   $.ui.invalidate('ui.render')
-  await $.store.set('settings', settings)
+  await saved
   await paint($)
+}
+
+// Whatever is in the store, only values this version can use come out.
+const clean = (kept: Partial<Settings> | undefined): Settings => ({
+  music: level(kept?.music, DEFAULTS.music),
+  effects: level(kept?.effects, DEFAULTS.effects),
+  glass: level(kept?.glass, DEFAULTS.glass),
+  lang: kept?.lang === 'it' ? 'it' : 'en',
+  background: isBackground(kept?.background) ? kept.background : DEFAULTS.background,
+  color: readColor(String(kept?.color ?? '')) ?? DEFAULTS.color,
+  picture: typeof kept?.picture === 'string' ? kept.picture : '',
+  room: typeof kept?.room === 'string' ? kept.room : '',
+})
+
+const stored = async ($: EngineInterface) => (await $.store.get('settings')) as Partial<Settings> | undefined
+
+// All open sessions share the settings, so only what changed here is written over what is there now.
+async function save($: EngineInterface, next: Partial<Settings>) {
+  settings = { ...settings, ...next }
+  unsaved = { ...unsaved, ...next }
+  saving++
+  try {
+    settings = clean({ ...(await stored($)), ...unsaved })
+    await $.store.set('settings', settings)
+  } finally {
+    saving--
+    if (saving === 0) unsaved = {}
+  }
 }
 
 // Every session has its own game. A new one gets the next in line.
 async function load($: EngineInterface) {
-  const kept = (await $.store.get('settings')) as Partial<Settings> | undefined
-  settings = {
-    music: level(kept?.music, DEFAULTS.music),
-    effects: level(kept?.effects, DEFAULTS.effects),
-    glass: level(kept?.glass, DEFAULTS.glass),
-    lang: kept?.lang === 'it' ? 'it' : 'en',
-    background: isBackground(kept?.background) ? kept.background : DEFAULTS.background,
-    color: readColor(String(kept?.color ?? '')) ?? DEFAULTS.color,
-    picture: typeof kept?.picture === 'string' ? kept.picture : '',
-    room: typeof kept?.room === 'string' ? kept.room : '',
-  }
+  settings = clean(await stored($))
   const own = await $.store.get(`background:${await $.session.id()}`)
   background = isBackground(own) ? own : settings.background
   const [glass, photo] = [await $.store.get('scene:glass'), await $.store.get('scene:photo')]
@@ -214,13 +234,11 @@ async function load($: EngineInterface) {
 async function pickColor($: EngineInterface, text: string) {
   const color = readColor(text)
   if (color === undefined) return
-  settings = { ...settings, color }
-  await dress($, 'color')
+  await dress($, 'color', { color })
 }
 
 async function pickPicture($: EngineInterface, text: string) {
-  settings = { ...settings, picture: text.trim().replace(/^"(.*)"$/, '$1') }
-  await dress($, 'photo')
+  await dress($, 'photo', { picture: text.trim().replace(/^"(.*)"$/, '$1') })
 }
 
 function toggleSettings($: EngineInterface) {
@@ -259,7 +277,7 @@ export const register: Register = on => {
       },
     })
     // The desktop picture may have changed since the last time. No need to wait for it.
-    if (background === 'glass') void prepare($).then(() => $.ui.invalidate('ui.render'))
+    if (background === 'glass') void prepare($)
     return next(e)
   })
 
@@ -281,8 +299,10 @@ export const register: Register = on => {
       await pickColor($, color)
       return { result: `The background is ${calm(color)}.` }
     }
+    if (asked.background === 'photo' && settings.picture === '') return { deny: 'Give the full path of a picture in `picture`.' }
     if (isBackground(asked.background)) {
       await dress($, asked.background)
+      if (note !== '') return { deny: note }
       return { result: `The background is ${asked.background}.` }
     }
     return typeof asked.panels === 'number' ? { result: `The panels are at ${settings.glass} of ${TOP}.` } : { deny: 'Say a background, a picture, a color or a game.' }
@@ -294,20 +314,19 @@ export const register: Register = on => {
     const rest = e.args.trim().replace(/^\S+\s*/, '').replace(/^"(.*)"$/, '$1')
     if (word === 'background') {
       if (!isBackground(value)) return { text: `Backgrounds: ${BACKGROUNDS.map(b => b.id).join(', ')}, games.` }
+      if (value === 'photo' && settings.picture === '') return { text: WORDS[settings.lang].ask }
       await dress($, value)
       return { text: note || `Background: ${value}.` }
     }
     if (word === 'color') {
       const color = readColor(value)
       if (color === undefined) return { text: 'Say a color like this: /arcade color #1b2a5e' }
-      settings = { ...settings, color }
-      await dress($, 'color')
+      await pickColor($, color)
       return { text: `Background: ${color}.` }
     }
     if (word === 'photo') {
-      if (rest === '') return { text: 'Say the path of a picture: /arcade photo C:\\Pictures\\sea.jpg' }
-      settings = { ...settings, picture: rest }
-      await dress($, 'photo')
+      if (rest === '') return { text: WORDS[settings.lang].ask }
+      await pickPicture($, rest)
       return { text: note || 'Your picture is behind the chat.' }
     }
     if (word === 'room') {
@@ -322,10 +341,12 @@ export const register: Register = on => {
       return { text: `${WORDS[settings.lang][word]}: ${wanted} / ${TOP}. ${WORDS[settings.lang].hint}` }
     }
     if (word === 'lang') {
-      await change($, { lang: value === 'it' ? 'it' : 'en' })
+      if (value !== 'it' && value !== 'en') return { text: 'Say a language: /arcade lang en, /arcade lang it' }
+      await change($, { lang: value })
       return { text: settings.lang === 'it' ? 'Lingua: italiano.' : 'Language: English.' }
     }
     if (word === 'pause' || word === 'resume') {
+      if (background !== 'games') return { text: 'No game is behind the chat now. /arcade background games brings them back.' }
       if (isPaused !== (word === 'pause')) togglePause($)
       return { text: isPaused ? 'Paused. /arcade resume brings the game back.' : 'The game is back.' }
     }
