@@ -1,6 +1,6 @@
 # Report
 
-What Chat Arcade 1.1.0 contains, and what was checked.
+What Chat Arcade 1.1.1 contains, and what was checked.
 
 ## Features
 

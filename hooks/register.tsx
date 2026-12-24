@@ -246,7 +246,6 @@ export const register: Register = on => {
     await paint($)
     await $.tool.register({
       name: 'set_background',
-      title: 'Chat background',
       description: 'Changes what is behind the chat in the Claude desktop app. Use it when the person asks for a background, a color, their own picture, or a game behind the chat.',
       inputSchema: {
         type: 'object',
