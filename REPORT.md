@@ -26,6 +26,8 @@ A game behind text must not flash. Each one has three stages: the full picture, 
 | TypeScript, strict | No errors |
 | Every game run in a WebGL2 page at 1280 by 800, by itself, with a moving mouse and with fast shaking, at a low and a high score | They play, score and draw with no console errors |
 | Time to send one frame to the graphics card on the test PC | 0.1 to 0.5 ms. The app's own estimate allows 60 frames a second on a fast card |
+| Music and effects of the ten games given to the real desktop app at volumes 1, 3 and 5 | 30 of 30 accepted. Not judged by ear |
+| Install from the public link, then compare with this repository | It installs and loads |
 | Flicker | See below |
 
 ### Flicker
