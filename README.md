@@ -73,14 +73,14 @@ If someone sent you this link and asked you to install it:
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/orbit.webp" width="100%" alt="Orbit: Lava worlds, ringed giants and cratered moons, close enough to touch."><br><b>Orbit</b><br>Lava worlds, ringed giants and cratered moons, close enough to touch.<br><sub>Click to let go and leap to the next world.</sub></td>
-<td width="50%" valign="top"><img src="media/slash.webp" width="100%" alt="Slash: Gems leap out of a bamboo grove under a giant moon."><br><b>Slash</b><br>Gems leap out of a bamboo grove under a giant moon.<br><sub>Your mouse is the blade. Spare the dark ones.</sub></td>
+<td width="50%" valign="top"><img src="media/slash.webp" width="100%" alt="Slash: Gems leap out of a bamboo grove, under a giant moon."><br><b>Slash</b><br>Gems leap out of a bamboo grove, under a giant moon.<br><sub>Your mouse is the blade. Spare the dark ones.</sub></td>
 </tr>
 <tr>
 <td width="50%" valign="top"><img src="media/dunes.webp" width="100%" alt="Dunes: Surf a desert at sunset, with a sandstorm right behind you."><br><b>Dunes</b><br>Surf a desert at sunset, with a sandstorm right behind you.<br><sub>Hold to dive, let go to fly off the crests.</sub></td>
 <td width="50%" valign="top"><img src="media/swarm.webp" width="100%" alt="Swarm: You against a glowing crowd. Your gun aims by itself."><br><b>Swarm</b><br>You against a glowing crowd. Your gun aims by itself.<br><sub>Move with the mouse, click for a shockwave.</sub></td>
 </tr>
 <tr>
-<td width="50%" valign="top"><img src="media/crystals.webp" width="100%" alt="Crystals: Three orbs and a wall of glass that shatters."><br><b>Crystals</b><br>Three orbs and a wall of glass that shatters.<br><sub>Move the paddle with the mouse.</sub></td>
+<td width="50%" valign="top"><img src="media/crystals.webp" width="100%" alt="Crystals: Break a wall of stained glass inside a candlelit cathedral."><br><b>Crystals</b><br>Break a wall of stained glass inside a candlelit cathedral.<br><sub>Move the paddle with the mouse.</sub></td>
 <td width="50%" valign="top"><img src="media/serpent.webp" width="100%" alt="Serpent: A sea dragon winds through a temple the ocean took back."><br><b>Serpent</b><br>A sea dragon winds through a temple the ocean took back.<br><sub>It follows the mouse. Eat the pearls, avoid the jellyfish.</sub></td>
 </tr>
 <tr>

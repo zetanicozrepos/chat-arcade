@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7.0
+
+- **Crystals** is rebuilt from scratch: a cathedral at night with a great rose window. Three marbles break a wall of cut glass into splinters, and colored light falls on the stone floor. Every new wall brings new colors.
+- **Slash** is rebuilt from scratch: a bamboo forest under a full moon. Rubies, emeralds and sapphires split along your cut. Every 50 points the night changes: snow, maple leaves, cherry blossom, gold.
+
 ## 1.6.0
 
 - **Orbit** is rebuilt from scratch. A gold probe leaps from world to world: the Earth, a ringed giant, a planet of lava, a moon of ice and six more. Every 50 points the sky changes.

@@ -1,6 +1,6 @@
 {
   "name": "chat-arcade",
-  "version": "1.6.0",
+  "version": "1.7.0",
   "description": "Ten 3D games that play behind your Claude chat, with music, effects and a new look",
   "author": { "name": "zetanicozrepos", "url": "https://github.com/zetanicozrepos" },
   "homepage": "https://github.com/zetanicozrepos/chat-arcade",
