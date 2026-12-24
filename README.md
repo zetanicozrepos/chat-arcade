@@ -58,7 +58,10 @@ Every game gets **harder as you score**. Your points, combo, best and level are 
 - **A different game in each session.** Each one remembers its own
 - **Music and effects**, made for each game, with separate volumes
 - **A new look for the chat**: gradient message bubbles, dark reply cards, clear panels
-- **Pause**, for when you need a calm background
+- **Calm backgrounds** when you don't want a game there: frosted glass over your desktop picture, five soft scenes, any color, or your own photo
+- **See-through replies**, so the game shows behind the words. Panels in Settings makes them more solid
+- **A skill for Claude**: say "put this picture behind the chat" or "make it ocean" and Claude does it
+- **Pause**, to stop a game on a still picture
 - **English and Italian**
 
 ## Settings
@@ -72,6 +75,10 @@ Press **Settings** above the message box, or type a command:
 | `/arcade music 3` | Music volume, 0 to 5 |
 | `/arcade effects 0` | Effects volume, 0 to 5 |
 | `/arcade pause` and `/arcade resume` | Stop and restart the game |
+| `/arcade background glass` | A calm background: `glass`, `aurora`, `night`, `ocean`, `sunset`, `forest`, `color`, `photo`. `games` brings the games back |
+| `/arcade color #1b2a5e` | Your own color. Bright ones are darkened so the words stay readable |
+| `/arcade photo C:\Pictures\sea.jpg` | Your own picture behind the chat |
+| `/arcade room https://...` | Adds a button that opens a page of yours, such as a game to keep beside the chat |
 | `/arcade lang it` | Italian. `en` for English |
 
 **No sound?** The app keeps a theme's sound off until you turn on the speaker in the session's title bar.
@@ -84,7 +91,8 @@ Press **Settings** above the message box, or type a command:
 - In click games, a click on the chat also counts as a move.
 - The best score lasts until you change game or restart.
 - **Flicker:** each game has a guard that softens points that flash too often, so fast moments can leave soft trails. If you are sensitive to flashing light, use Pause.
-- It reads no files and none of your messages, and connects to nothing. It keeps only your settings and the game of each session, on your computer.
+- **Glass is not a real see-through window**: the app doesn't allow that. It shows a blurred copy of your desktop picture. Glass and photo work on Windows. Elsewhere you get the aurora.
+- It reads none of your messages and connects to nothing. The only file it reads is the desktop picture or the photo you choose, and only with those two backgrounds. It keeps your settings, a simplified drawing of that picture and the choice of each session on your computer.
 
 ## Change it, or make your own
 

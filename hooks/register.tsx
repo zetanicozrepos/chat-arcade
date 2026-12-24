@@ -1,5 +1,6 @@
 import type { EngineInterface, Register, ThemeSetArgs } from 'claude-code'
 
+import { BACKGROUNDS, type BackgroundId, calm, isBackground, type Look, readColor, readPicture, sceneOf } from './background'
 import { makeColors } from './make-colors.js'
 import { SCENE } from './scene'
 import { soundOf } from './sound'
@@ -24,7 +25,11 @@ const { theme, problems } = makeColors({
   },
 })
 
-const STYLE: ThemeSetArgs['style'] = {
+// Replies are smoked glass. The app draws its own opaque rows when white words could fall under 3:1,
+// which happens below about 45% here, so the clearest step stops at 46%.
+const smoke = (glass: number) => Math.round((0.46 + glass * 0.094) * 255).toString(16).padStart(2, '0')
+
+const styleOf = (glass: number): ThemeSetArgs['style'] => ({
   UserMessage: {
     color: '#ffffff',
     backgroundColor: '#4a35d6',
@@ -35,15 +40,15 @@ const STYLE: ThemeSetArgs['style'] = {
     shadow: { y: 6, blur: 24, color: '#4a35d666' },
   },
   AssistantMessage: {
-    color: '#f3f5ff',
-    backgroundColor: '#070a16ea',
+    color: '#ffffff',
+    backgroundColor: `#03050c${smoke(glass)}`,
     borderColor: '#ffffff24',
     radius: 18,
     paddingX: 18,
     paddingY: 14,
   },
-  ToolUse: { color: '#cdd4ef', backgroundColor: '#0a0f20ea', radius: 10, paddingX: 10 },
-}
+  ToolUse: { color: '#ffffff', backgroundColor: `#03050c${smoke(glass)}`, radius: 10, paddingX: 10 },
+})
 
 type Lang = 'en' | 'it'
 
@@ -61,24 +66,40 @@ const GAMES = [
 ] as const
 
 const WORDS = {
-  en: { settings: 'Settings', close: 'Close', music: 'Music', effects: 'Effects', glass: 'Panels', play: 'Resume game', pause: 'Pause game', off: 'off', clear: 'clear', hint: 'To hear it, turn on the speaker in the title bar.', of: 'of' },
-  it: { settings: 'Impostazioni', close: 'Chiudi', music: 'Musica', effects: 'Effetti', glass: 'Pannelli', play: 'Riprendi gioco', pause: 'Pausa gioco', off: 'spento', clear: 'trasparenti', hint: 'Per sentirlo, accendi l’altoparlante nella barra del titolo.', of: 'di' },
+  en: { settings: 'Settings', close: 'Close', music: 'Music', effects: 'Effects', glass: 'Panels', play: 'Resume game', pause: 'Pause game', off: 'off', clear: 'clear', hint: 'To hear it, turn on the speaker in the title bar.', of: 'of', behind: 'Games behind the chat', calm: 'Calm background', room: 'Game room', color: 'Color', apply: 'use it', picture: 'Picture', missing: 'That picture can’t be read. Check the path.' },
+  it: { settings: 'Impostazioni', close: 'Chiudi', music: 'Musica', effects: 'Effetti', glass: 'Pannelli', play: 'Riprendi gioco', pause: 'Pausa gioco', off: 'spento', clear: 'trasparenti', hint: 'Per sentirlo, accendi l’altoparlante nella barra del titolo.', of: 'di', behind: 'Giochi dietro la chat', calm: 'Sfondo calmo', room: 'Sala giochi', color: 'Colore', apply: 'usa', picture: 'Foto', missing: 'Non riesco a leggere quella foto. Controlla il percorso.' },
 }
 
 const TOP = 5
 
-type Settings = { music: number; effects: number; glass: number; lang: Lang }
+type Settings = {
+  music: number
+  effects: number
+  glass: number
+  lang: Lang
+  // What new sessions start with, and the color, picture and game page the person chose.
+  background: BackgroundId
+  color: string
+  picture: string
+  room: string
+}
 
-const DEFAULTS: Settings = { music: 3, effects: 3, glass: 1, lang: 'en' }
+const DEFAULTS: Settings = { music: 3, effects: 3, glass: 1, lang: 'en', background: 'games', color: '#1b2a5e', picture: '', room: '' }
 
 let chosen = 0
 let settings: Settings = DEFAULTS
 let isOpen = false
 let isPaused = false
+let background: BackgroundId = 'games'
+let pictures: { glass?: string; photo?: string } = {}
+let scene = SCENE
+let note = ''
 
 const isGame = (n: unknown): n is number => Number.isInteger(n) && Number(n) >= 0 && Number(n) < GAMES.length
 
 const level = (n: unknown, fallback: number): number => (Number.isInteger(n) ? Math.min(Math.max(Number(n), 0), TOP) : fallback)
+
+const look = (): Look => ({ background, color: settings.color, ...pictures })
 
 async function paint($: EngineInterface) {
   const base: ThemeSetArgs = {
@@ -86,12 +107,14 @@ async function paint($: EngineInterface) {
     backdrop: { scene: 'arcade', glass: { blur: 0, opacity: 0.02 + settings.glass * 0.12, tint: '#080618' } },
     overrideColorScheme: 'dark',
   }
-  const sound = soundOf(GAMES[chosen]!.id, settings.music, settings.effects)
+  // The music belongs to the games: a calm background is silent, but for the effects.
+  const sound = soundOf(GAMES[chosen]!.id, background === 'games' ? settings.music : 0, settings.effects)
   // Older builds refuse a whole set over one part they don't know, so fall back part by part.
-  const tries: ThemeSetArgs[] = [{ ...base, style: STYLE, ...(sound ? { sound } : {}) }, { ...base, style: STYLE }, base]
-  for (const look of tries) {
+  const style = styleOf(settings.glass)
+  const tries: ThemeSetArgs[] = [{ ...base, style, ...(sound ? { sound } : {}) }, { ...base, style }, base]
+  for (const attempt of tries) {
     try {
-      await $.theme.set(look)
+      await $.theme.set(attempt)
       return
     } catch (error) {
       $.ui.log(String(error))
@@ -102,9 +125,53 @@ async function paint($: EngineInterface) {
 async function play($: EngineInterface, number: number) {
   chosen = (number + GAMES.length) % GAMES.length
   isPaused = false
+  if (background !== 'games') await dress($, 'games')
   $.ui.invalidate('ui.render')
   await $.store.set(`game:${await $.session.id()}`, chosen)
   await paint($)
+}
+
+// Reads the picture a background needs, once, and builds the scene.
+async function prepare($: EngineInterface): Promise<boolean> {
+  let isRead = true
+  if (background === 'glass' || background === 'photo') {
+    const id = background
+    const drawing = await readPicture($, id, settings.picture)
+    if (drawing !== undefined) {
+      pictures = { ...pictures, [id]: drawing }
+      await $.store.set(`scene:${id}`, drawing)
+    } else {
+      isRead = false
+    }
+  }
+  scene = sceneOf(look())
+  return isRead
+}
+
+// Puts a background on this session, and on the ones opened after it.
+async function dress($: EngineInterface, id: BackgroundId) {
+  background = id
+  note = ''
+  scene = sceneOf(look())
+  $.ui.invalidate('ui.render')
+  settings = { ...settings, background: id }
+  await $.store.set('settings', settings)
+  await $.store.set(`background:${await $.session.id()}`, id)
+  await paint($)
+  // A photo with no path yet has nothing to read.
+  if (id === 'photo' && settings.picture === '') return
+  const isRead = await prepare($)
+  if (!isRead && id === 'photo') {
+    note = WORDS[settings.lang].missing
+    pictures = { glass: pictures.glass }
+    scene = sceneOf(look())
+  }
+  $.ui.invalidate('ui.render')
+}
+
+const turn = ($: EngineInterface, step: number) => {
+  const at = BACKGROUNDS.findIndex(b => b.id === background)
+  return dress($, BACKGROUNDS[(at + step + BACKGROUNDS.length) % BACKGROUNDS.length]!.id)
 }
 
 async function change($: EngineInterface, next: Partial<Settings>) {
@@ -122,7 +189,16 @@ async function load($: EngineInterface) {
     effects: level(kept?.effects, DEFAULTS.effects),
     glass: level(kept?.glass, DEFAULTS.glass),
     lang: kept?.lang === 'it' ? 'it' : 'en',
+    background: isBackground(kept?.background) ? kept.background : DEFAULTS.background,
+    color: readColor(String(kept?.color ?? '')) ?? DEFAULTS.color,
+    picture: typeof kept?.picture === 'string' ? kept.picture : '',
+    room: typeof kept?.room === 'string' ? kept.room : '',
   }
+  const own = await $.store.get(`background:${await $.session.id()}`)
+  background = isBackground(own) ? own : settings.background
+  const [glass, photo] = [await $.store.get('scene:glass'), await $.store.get('scene:photo')]
+  pictures = { ...(typeof glass === 'string' ? { glass } : {}), ...(typeof photo === 'string' ? { photo } : {}) }
+  scene = sceneOf(look())
   const key = `game:${await $.session.id()}`
   const saved = await $.store.get(key)
   if (isGame(saved)) {
@@ -133,6 +209,18 @@ async function load($: EngineInterface) {
   chosen = isGame(next) ? next : 0
   await $.store.set(key, chosen)
   await $.store.set('next', (chosen + 1) % GAMES.length)
+}
+
+async function pickColor($: EngineInterface, text: string) {
+  const color = readColor(text)
+  if (color === undefined) return
+  settings = { ...settings, color }
+  await dress($, 'color')
+}
+
+async function pickPicture($: EngineInterface, text: string) {
+  settings = { ...settings, picture: text.trim().replace(/^"(.*)"$/, '$1') }
+  await dress($, 'photo')
 }
 
 function toggleSettings($: EngineInterface) {
@@ -150,17 +238,84 @@ export const register: Register = on => {
     await load($)
     await $.command.register({
       name: 'arcade',
-      description: 'The game behind the chat: /arcade rain, /arcade music 3, /arcade effects 0, /arcade pause, /arcade lang it',
+      description: 'The game behind the chat: /arcade rain, /arcade music 3, /arcade effects 0, /arcade pause, /arcade background glass, /arcade color #1b2a5e, /arcade lang it',
     })
     const unpainted = problems.find(line => line.startsWith("Desktop won't paint"))
     if (unpainted !== undefined) $.ui.log(unpainted)
     $.ui.invalidate('ui.render')
     await paint($)
+    await $.tool.register({
+      name: 'set_background',
+      title: 'Chat background',
+      description: 'Changes what is behind the chat in the Claude desktop app. Use it when the person asks for a background, a color, their own picture, or a game behind the chat.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          background: { type: 'string', enum: ['games', ...BACKGROUNDS.map(b => b.id)], description: 'games: a game to play. glass: the desktop picture, blurred. photo: the picture at `picture`. color: the color in `color`.' },
+          picture: { type: 'string', description: 'Full path of a picture on this computer. Windows only.' },
+          color: { type: 'string', description: 'A color such as #1b2a5e.' },
+          game: { type: 'string', enum: GAMES.map(g => g.id) },
+          panels: { type: 'integer', minimum: 0, maximum: TOP, description: 'How solid the reply panels are. 0 is the most see-through.' },
+        },
+      },
+    })
+    // The desktop picture may have changed since the last time. No need to wait for it.
+    if (background === 'glass') void prepare($).then(() => $.ui.invalidate('ui.render'))
     return next(e)
+  })
+
+  on('tool.run', { tool: 'mcp__chat-arcade__set_background' }, async ($, e) => {
+    const asked = e as unknown as { background?: unknown; picture?: unknown; color?: unknown; game?: unknown; panels?: unknown }
+    if (typeof asked.panels === 'number') await change($, { glass: level(asked.panels, settings.glass) })
+    const game = GAMES.findIndex(g => g.id === asked.game)
+    if (game >= 0) {
+      await play($, game)
+      return { result: `${GAMES[game]!.name} is behind the chat.` }
+    }
+    if (typeof asked.picture === 'string' && asked.picture !== '') {
+      await pickPicture($, asked.picture)
+      return note === '' ? { result: 'The picture is behind the chat.' } : { deny: note }
+    }
+    if (typeof asked.color === 'string') {
+      const color = readColor(asked.color)
+      if (color === undefined) return { deny: 'Give the color like this: #1b2a5e' }
+      await pickColor($, color)
+      return { result: `The background is ${calm(color)}.` }
+    }
+    if (isBackground(asked.background)) {
+      await dress($, asked.background)
+      return { result: `The background is ${asked.background}.` }
+    }
+    return typeof asked.panels === 'number' ? { result: `The panels are at ${settings.glass} of ${TOP}.` } : { deny: 'Say a background, a picture, a color or a game.' }
   })
 
   on('command.run', { command: 'arcade' }, async ($, e) => {
     const [word = '', value = ''] = e.args.trim().toLowerCase().split(/\s+/)
+    // Paths and links keep their capitals and spaces.
+    const rest = e.args.trim().replace(/^\S+\s*/, '').replace(/^"(.*)"$/, '$1')
+    if (word === 'background') {
+      if (!isBackground(value)) return { text: `Backgrounds: ${BACKGROUNDS.map(b => b.id).join(', ')}, games.` }
+      await dress($, value)
+      return { text: note || `Background: ${value}.` }
+    }
+    if (word === 'color') {
+      const color = readColor(value)
+      if (color === undefined) return { text: 'Say a color like this: /arcade color #1b2a5e' }
+      settings = { ...settings, color }
+      await dress($, 'color')
+      return { text: `Background: ${color}.` }
+    }
+    if (word === 'photo') {
+      if (rest === '') return { text: 'Say the path of a picture: /arcade photo C:\\Pictures\\sea.jpg' }
+      settings = { ...settings, picture: rest }
+      await dress($, 'photo')
+      return { text: note || 'Your picture is behind the chat.' }
+    }
+    if (word === 'room') {
+      if (rest !== '' && !rest.startsWith('https://')) return { text: 'Say a link that starts with https://' }
+      await change($, { room: rest })
+      return { text: rest === '' ? 'The game room button is gone.' : 'The game room button is above the message box.' }
+    }
     if (word === 'music' || word === 'effects') {
       const wanted = value === 'off' ? 0 : value === 'on' ? 3 : Number(value || NaN)
       if (!Number.isInteger(wanted) || wanted < 0 || wanted > TOP) return { text: `Say a number from 0 to ${TOP}: /arcade ${word} 3` }
@@ -188,9 +343,16 @@ export const register: Register = on => {
   // The bar above the message box: arrows, and the settings under them.
   on('ui.render', { component: 'AbovePrompt' }, ($, e, next) => {
     if (e.props.hasSurvey || (e.surface !== 'desktop' && e.surface !== 'mobile')) return next(e)
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const { Box, Button, Input, Link, Text } = $.ui.resolve(e)
     const game = GAMES[chosen]!
     const words = WORDS[settings.lang]
+    const isGames = background === 'games'
+    const at = BACKGROUNDS.findIndex(b => b.id === background)
+    const calm = BACKGROUNDS[Math.max(at, 0)]!
+    const title = isGames ? game.name : calm[settings.lang]
+    const hint = isGames
+      ? `${chosen + 1} ${words.of} ${GAMES.length}: ${game[settings.lang]}`
+      : note || `${at + 1} ${words.of} ${BACKGROUNDS.length}: ${settings.lang === 'it' ? calm.itHint : calm.enHint}`
     const dial = (key: 'music' | 'effects' | 'glass', none: string) => (
       <Box key={key} flexDirection="row" gap="xs" alignItems="center">
         <Text>{words[key]}</Text>
@@ -202,20 +364,28 @@ export const register: Register = on => {
     return (
       <Box flexDirection="column" gap="xs">
         <Box flexDirection="row" gap="sm" alignItems="center">
-          <Button key="back" label="◀" onPress={() => play($, chosen - 1)} />
-          <Text bold>{game.name}</Text>
-          <Button key="next" label="▶" onPress={() => play($, chosen + 1)} />
+          <Button key="back" label="◀" onPress={() => (isGames ? play($, chosen - 1) : turn($, -1))} />
+          <Text bold>{title}</Text>
+          <Button key="next" label="▶" onPress={() => (isGames ? play($, chosen + 1) : turn($, 1))} />
           <Box flexGrow={1}>
-            <Text dimColor wrap="end">{`${chosen + 1} ${words.of} ${GAMES.length}: ${game[settings.lang]}`}</Text>
+            <Text dimColor wrap="end">{hint}</Text>
           </Box>
+          {settings.room !== '' ? <Link href={settings.room} label={words.room} /> : null}
           <Button key="settings" label={isOpen ? words.close : words.settings} onPress={() => toggleSettings($)} />
         </Box>
+        {background === 'color' ? (
+          <Input key="color" label={words.color} placeholder="#1b2a5e" value={settings.color} submitLabel={words.apply} onSubmit={value => pickColor($, value)} />
+        ) : null}
+        {background === 'photo' ? (
+          <Input key="picture" label={words.picture} placeholder="C:\\Pictures\\sea.jpg" value={settings.picture} submitLabel={words.apply} onSubmit={value => pickPicture($, value)} />
+        ) : null}
         {isOpen ? (
           <Box flexDirection="row" gap="md" alignItems="center" flexWrap="wrap">
-            {dial('music', words.off)}
+            <Button key="mode" label={isGames ? words.calm : words.behind} onPress={() => dress($, isGames ? 'glass' : 'games')} />
+            {isGames ? dial('music', words.off) : null}
             {dial('effects', words.off)}
             {dial('glass', words.clear)}
-            <Button key="pause" label={isPaused ? words.play : words.pause} onPress={() => togglePause($)} />
+            {isGames ? <Button key="pause" label={isPaused ? words.play : words.pause} onPress={() => togglePause($)} /> : null}
             <Button key="lang" label={settings.lang === 'it' ? 'English' : 'Italiano'} onPress={() => change($, { lang: settings.lang === 'it' ? 'en' : 'it' })} />
           </Box>
         ) : null}
@@ -229,6 +399,7 @@ export const register: Register = on => {
     if (e.props.scene !== 'arcade') return next(e)
     const { Shader, Svg } = $.ui.resolve(e)
     const still = <Svg source={SCENE} alt="A slow aurora with discs of glass" />
+    if (background !== 'games') return <Svg source={scene} alt="The background you chose" />
     if (isPaused) return still
     // Each file is named inside its own Shader: the app reads the name from the source.
     switch (GAMES[chosen]!.id) {

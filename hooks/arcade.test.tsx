@@ -1,6 +1,7 @@
 import type { On, ThemeSetArgs } from 'claude-code'
 import { expect, test } from 'claude-code/testing'
 
+import { calm, frosted, readColor, traced } from './background'
 import { soundOf } from './sound'
 
 const GAMES = ['horizon', 'rain', 'orbit', 'slash', 'dunes', 'swarm', 'crystals', 'serpent', 'vortex', 'tower']
@@ -36,6 +37,9 @@ const world = (on: On) => {
     looks.push(e as unknown as ThemeSetArgs)
     return { value: undefined } as never
   })
+  on('tool.register', (_, e) => ({ value: { tool: `mcp__chat-arcade__${e.name}` } }) as never)
+  // Blue, green, red and a spare byte for each dot, as Windows answers.
+  on('process.run', (_, e) => ({ value: { exitCode: JSON.stringify(e).includes('gone.jpg') ? 1 : 0, stdout: 'wLCgAMCwoADAsKAA'.repeat(JSON.stringify(e).includes('192') ? 7680 : 1000 / 3) + (JSON.stringify(e).includes('192') ? '' : 'wLCgAA=='), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }) as never)
   on('command.register', () => ({ value: undefined }) as never)
   on('session.start', () => ({ cwd: 'C:/test' }) as never)
   return { memory, looks, now }
@@ -137,4 +141,79 @@ test('every sound stays in the ranges the app takes', async () => {
     }
   }
   expect(soundOf('rain', 0, 0)).toBe(undefined)
+})
+
+test('a calm background replaces the games, is kept, and new sessions start with it', async ($, on) => {
+  const { memory, looks, now } = world(on)
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const row = await $.ui.mount(bar)
+  const view = await $.ui.mount(backdrop)
+  await row.press({ key: 'settings' })
+  await row.press({ key: 'mode' })
+  expect(await view.find({ type: 'Shader' })).toBe(undefined)
+  const seen = new Set<string>()
+  for (let i = 0; i < 8; i++) {
+    seen.add(String(((await view.find({ type: 'Svg' })) as unknown as { props: { source: string } }).props.source))
+    await row.press({ key: 'next' })
+  }
+  // The photo has no path yet, so it shows the aurora.
+  expect(seen.size).toBe(7)
+  expect(memory.get('background:a')).toBe('glass')
+  expect(looks.at(-1)!.sound?.ambience).toBe(undefined)
+  expect(looks.at(-1)!.sound?.cues?.done).toBeDefined()
+  await row.unmount()
+  await view.unmount()
+  now.id = 'b'
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const second = await $.ui.mount(backdrop)
+  expect(await second.find({ type: 'Shader' })).toBe(undefined)
+  await second.unmount()
+})
+
+test('settings saved by the first version still open on the games', async ($, on) => {
+  const { memory } = world(on)
+  memory.set('settings', { music: 2, effects: 2, glass: 1, lang: 'it' })
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const view = await $.ui.mount(backdrop)
+  expect(await view.find({ type: 'Shader' })).toBeDefined()
+  await view.unmount()
+})
+
+test('colors are read and kept dark enough for white words', async () => {
+  expect(readColor('#ABC')).toBe('#aabbcc')
+  expect(readColor('red')).toBe(undefined)
+  expect(calm('#05070f')).toBe('#05070f')
+  expect(calm('#ffffff') < '#707070').toBe(true)
+  expect(frosted('zz')).toBe(undefined)
+  expect(frosted('ffffff'.repeat(1000))!.length < 100_000).toBe(true)
+})
+
+test('Claude can set a picture, a color, a game and the panels', async ($, on) => {
+  const { looks } = world(on)
+  await $.session.start({ source: 'startup', cwd: 'C:/test' } as never)
+  const view = await $.ui.mount(backdrop)
+  const source = async () => String(((await view.find({ type: 'Svg' })) as unknown as { props: { source: string } } | undefined)?.props.source)
+  const set = (input: object) => $.tool.call({ tool: 'mcp__chat-arcade__set_background', ...input } as never) as Promise<unknown>
+  await set({ picture: 'C:/pictures/sea.jpg' })
+  expect((await source()).includes('stroke="#a0b0c0"')).toBe(true)
+  const missing = await set({ picture: 'C:/pictures/gone.jpg' }).catch(error => ({ deny: String(error) }))
+  expect(JSON.stringify(missing).includes('read')).toBe(true)
+  await set({ color: '#0a1020' })
+  expect((await source()).includes('#0a1020')).toBe(true)
+  await set({ panels: 0 })
+  expect((looks.at(-1)!.style!.AssistantMessage as { backgroundColor: string }).backgroundColor).toBe('#03050c75')
+  await set({ game: 'dunes' })
+  expect(await view.find({ type: 'Shader' })).toBeDefined()
+  await view.unmount()
+})
+
+test('a busy picture still fits what the app takes', async () => {
+  let cells = ''
+  let seed = 7
+  for (let i = 0; i < 192 * 120 * 3; i++) {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    cells += ((seed >> 12) & 255).toString(16).padStart(2, '0')
+  }
+  const drawing = traced(cells)
+  expect(drawing === undefined || drawing.length < 131_072).toBe(true)
 })
