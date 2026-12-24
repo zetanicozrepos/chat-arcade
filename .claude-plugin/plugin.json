@@ -1,0 +1,10 @@
+{
+  "name": "chat-arcade",
+  "version": "1.0.0",
+  "description": "Ten 3D games that play behind your Claude chat, with music, effects and a new look",
+  "author": { "name": "zetanicozrepos", "url": "https://github.com/zetanicozrepos" },
+  "homepage": "https://github.com/zetanicozrepos/chat-arcade",
+  "repository": "https://github.com/zetanicozrepos/chat-arcade",
+  "license": "MIT",
+  "keywords": ["theme", "games", "shader", "backdrop", "desktop"]
+}

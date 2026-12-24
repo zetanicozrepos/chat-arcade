@@ -1,0 +1,14 @@
+{
+  "name": "chat-arcade",
+  "description": "Ten 3D games that play behind your Claude chat",
+  "owner": {
+    "name": "zetanicozrepos"
+  },
+  "plugins": [
+    {
+      "name": "chat-arcade",
+      "source": "./",
+      "description": "Ten 3D games that play behind your Claude chat, with music, effects and a new look"
+    }
+  ]
+}
