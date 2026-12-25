@@ -3,16 +3,18 @@ import { type Buffer, abs, atan, buffer, clamp, composer, cos, dot, dt, exp, flo
 // Dunes: hold to dive into the valleys, let go to fly off the crests. A sandstorm is behind you.
 // Lengths are measured in heights of the window.
 const TAU = 6.2831853
-// The dunes you ride: how many before they repeat, how long, how tall, how sharp.
+// The dunes you ride: how many before they repeat (and one of them as a part of all), how long, how tall, how sharp.
 const MANY = 32
+const PART = 0.03125
 const LONG = 2
 const TALL = 0.26
 const KNIFE = 0.6
 // How fast you fall: in flight, and in a dive.
 const LIGHT = 0.22
 const HEAVY = 1.5
-// Where the sky ends, where the nearest dunes stand, how tall the traveller is.
+// Where the sky ends, how high the sun stands, where the nearest dunes stand, how tall the traveller is.
 const SKYLINE = 0.425
+const SUNLINE = 0.535
 const FOOT = 0.12
 const BODY = 0.115
 // The colours of the hour: sky above, half way, at the horizon; the sun, the shade, the scarf, the numbers.
@@ -23,6 +25,24 @@ const SUN = 3
 const SHADE = 4
 const SCARF = 5
 const GLOW = 6
+// Mixed from them, for the storm: dust in the sun, where it is thin and where it is thick, dust in the light of the sky, the haze before it,
+// the glow inside it by day and by night, the dust that runs ahead.
+const THIN = 7
+const THICK = 8
+const OPEN = 9
+const HAZE = 10
+const FIRE = 11
+const COAL = 12
+const VEIL = 13
+// For the rest: stone in the sun and in the shade, light in the air near the sun and far from it, sand that lies flat and sand that leans
+// towards the sun, the ripples that glow at night.
+const LIT = 14
+const DIM = 15
+const NEAR = 16
+const WIDE = 17
+const FLAT = 18
+const STEEP = 19
+const SHIMMER = 20
 
 // A square. (A power of a negative number would be 0.)
 const sq = (x: number): number => {
@@ -51,7 +71,7 @@ const seat = (): number => {
 // The sun: place and radius. Low and huge, right of the words.
 const sun = (): vec3 => {
   const wide = clamp((ratio() - 0.6) / 1, 0, 1)
-  return vec3(mix(0.74, 0.885, wide), 0.535, mix(0.075, 0.118, wide))
+  return vec3(mix(0.74, 0.885, wide), SUNLINE, mix(0.075, 0.118, wide))
 }
 
 // How far to the side of the sun a place lies. In a narrow window the colours of the sky move closer together.
@@ -75,11 +95,6 @@ const night = (): number => {
   return game.at(vec2(8, 0)).w
 }
 
-// The second colour of the score.
-const cold = (): vec3 => {
-  return tint(GLOW)
-}
-
 // How strong small bright things may be at this hour: at dusk and in the mist they would flicker.
 const crisp = (): number => {
   return game.at(vec2(SUN + 8, 0)).w
@@ -87,19 +102,22 @@ const crisp = (): number => {
 
 // ---------------------------------------------------------------- the line of the dunes
 
-// Every dune of each row, near to far: where it begins, its crest, how tall it is, where the next one begins.
-const dunes = buffer({ size: [32, 8], once: true, float: 16, filter: 'nearest' }, p => {
-  const x = p.cell.x
-  const y = p.cell.y
-  return vec4(noise(x, y + 3) * 0.34, 0.42 + 0.14 * noise(x, y + 12), 0.55 + 0.45 * noise(x, y + 24), noise(mod(x + 1, MANY), y + 3) * 0.34)
-})
+// Dune n of a row (0 near to 4 far): where it begins, its crest, how tall it is, where the next one begins.
+const duneOf = (n: number, row: number): vec4 => {
+  return vec4(noise(n, row + 3) * 0.34, 0.42 + 0.14 * noise(n, row + 12), 0.55 + 0.45 * noise(n, row + 24), noise(mod(n + 1, MANY), row + 3) * 0.34)
+}
+
+// Where dune n stands in the table: they repeat.
+const cellOf = (n: number): number => {
+  return fract((n + 0.5) * PART) * MANY
+}
 
 // The dune that holds x (in dune lengths) in a row: where it begins, its crest, where it ends, how tall it is.
 const duneAt = (x: number, row: number): vec4 => {
   const n0 = floor(x)
-  const here = dunes.at(vec2(mod(n0 + 0.5, MANY), row))
+  const here = game.at(vec2(cellOf(n0), 3 + row))
   const n = x < n0 + here.x ? n0 - 1 : n0
-  const me = vec4(n < n0 ? dunes.at(vec2(mod(n + 0.5, MANY), row)) : here)
+  const me = vec4(n < n0 ? game.at(vec2(cellOf(n), 3 + row)) : here)
   const from = n + me.x
   const to = n + 1 + me.w
   return vec4(from, mix(from, to, me.y), to, me.z)
@@ -108,10 +126,6 @@ const duneAt = (x: number, row: number): vec4 => {
 // From the foot (0) to the crest (1): hollow below, a sharp edge on top.
 const rise = (t: number): number => {
   return mix(t * t * (3 - 2 * t), t * sqrt(t), KNIFE)
-}
-
-const steep = (t: number): number => {
-  return mix(6 * t * (1 - t), 1.5 * sqrt(t), KNIFE)
 }
 
 const sand = (x: number): number => {
@@ -155,14 +169,58 @@ const hue = (n: number): vec4 => {
   return hour(vec4(1, 0.6, 0.3, 1), vec4(1, 0.5, 0.3, 1), vec4(0.5, 0.75, 1, 1), vec4(0.4, 0.9, 0.95, 1), vec4(0.6, 0.9, 0.85, 1))
 }
 
+// The colours that are mixed from them.
+const mixed = (n: number): vec3 => {
+  const light = hue(SUN).rgb
+  const shade = hue(SHADE).rgb
+  const dark = hue(TOP).w
+  if (n < OPEN) {
+    return vec3(light * vec3(mix(n == THIN ? vec3(0.95, 0.32, 0.18) : vec3(1, 0.76, 0.52), vec3(0.6, 0.62, 0.7), dark)))
+  }
+  if (n == OPEN) {
+    return vec3(shade * vec3(1.1 - 0.4 * dark, 0.8, 0.75 + 0.3 * dark) + light * vec3(0.06, 0.02, 0.02))
+  }
+  if (n == HAZE) {
+    return vec3(shade + light * vec3(0.3, 0.17, 0.12))
+  }
+  if (n == FIRE) {
+    return vec3(light * vec3(0.1, 0.04, 0.02))
+  }
+  if (n == COAL) {
+    return vec3(vec3(0.3, 0.102, 0.03) * dark)
+  }
+  if (n == VEIL) {
+    return vec3(shade + light * vec3(0.4, 0.288, 0.2))
+  }
+  if (n == LIT) {
+    return vec3(light * vec3(1.36, 0.935, 0.714))
+  }
+  if (n == DIM) {
+    return vec3((shade * 1.1 + hue(MID).rgb * 0.4) * vec3(0.8, 0.55, 0.42))
+  }
+  if (n < FLAT) {
+    return vec3((n == NEAR ? vec3(light * vec3(1, 0.8, 0.66)) : vec3(hue(LOW).rgb * vec3(1.5, 1.5, 2.2))) * (1 - 0.5 * dark))
+  }
+  if (n == FLAT) {
+    return vec3(light * vec3(mix(vec3(0.85, 0.38, 0.17), vec3(0.5, 0.56, 0.62), dark)))
+  }
+  if (n == STEEP) {
+    return vec3(light * vec3(mix(vec3(1, 0.8, 0.5), vec3(0.86, 0.88, 0.9), dark)))
+  }
+  return vec3(hue(GLOW).rgb * (0.045 * max(dark * 2 - 1, 0)))
+}
+
 // ---------------------------------------------------------------- the game
 
-// Row 0: 0 points, combo, combo time, best. 1 hour of the day, hurt, nothing, joy. 2 the rider: place and speed.
+// Row 0: 0 points, combo, nothing, best. 1 hour of the day, hurt, nothing, joy. 2 the rider: place and speed.
 //        3 what last happened (1 fair, 2 perfect, 3 rough, 4 storm), how long ago, time in the air, where.
-//        4 height of the view, gap to the storm, diving, gap as shown. 5 lean, stretch, flow of the scarf, distance.
-//        6 the demo's choice. 8-14 the colours of the hour.
-// Row 1: where the rider was 64 frames back, with the flow of the air and the strength of the spray. Row 2: when, and how fast.
-const held = (): number => {
+//        4 height of the view, gap to the storm, how deep the dive, gap as shown. 5 lean, stretch, flow of the scarf, distance.
+//        6 the demo's choice, how long nobody has pressed the button. 8-28 the colours of the hour.
+// Row 1: where the rider was in the last 60 frames, with the flow of the air and the strength of the spray. Row 2: when, and how fast.
+// Rows 3-7: the dunes, near to far.
+const held = (): vec2 => {
+  const last = game.at(vec2(6, 0))
+  let idle = min(last.y + dt, 9)
   let on = 0
   let mouse = 0
   for (const q of pointers) {
@@ -170,10 +228,12 @@ const held = (): number => {
       mouse = 1
       if (q.down > 0.5) {
         on = 1
+        idle = 0
       }
     }
   }
-  return mouse > 0.5 ? on : game.at(vec2(6, 0)).x
+  // A mouse that only rests in the window does not play: then the demo rides on.
+  return vec2(mouse > 0.5 && idle < 6 ? on : last.x, idle)
 }
 
 // How well a flight ends when the dive starts after a while: 1 is a perfect slide.
@@ -181,18 +241,18 @@ const landing = (me: vec4, wait: number): number => {
   let x = me.x
   let y = me.y
   let vy = me.w
-  let good = 0
+  let lands = 0
   for (let i = 0; i < 26; i++) {
     vy -= (i * 0.07 < wait ? LIGHT : HEAVY) * 0.07
     x += me.z * 0.07
     y += vy * 0.07
     if (y < sand(x)) {
-      const s = slope(x)
-      good = (me.z + vy * s) / sqrt((1 + s * s) * (me.z * me.z + vy * vy)) - max(s, 0) * 0.1
+      lands = 1
       break
     }
   }
-  return good
+  const s = slope(x)
+  return lands * ((me.z + vy * s) / sqrt((1 + s * s) * (me.z * me.z + vy * vy)) - max(s, 0) * 0.1)
 }
 
 // The demo looks ahead: it dives when that ends well, and not later.
@@ -216,29 +276,33 @@ const choice = (me: vec4): number => {
   return late >= 0 ? step(late, 0.5) : step(early, 0.5)
 }
 
-const game: Buffer = buffer({ size: [64, 3], float: 32, filter: 'nearest' }, p => {
+const game: Buffer = buffer({ size: [60, 8], float: 32, filter: 'nearest' }, p => {
   const n = p.cell.x
-  if (p.cell.y < 0.5 && n > 7.5 && n < 15.5) {
-    return hue(n - 8)
+  if (p.cell.y > 2.5) {
+    return duneOf(n, p.cell.y - 3)
+  }
+  if (p.cell.y < 0.5 && n > 6.5) {
+    return n > 14.5 ? vec4(mixed(n - 8), 1) : n > 7.5 ? hue(n - 8) : vec4(0, 0, 0, 0)
   }
   const me = game.at(vec2(2, 0))
   const e = game.at(vec2(3, 0))
   const view = game.at(vec2(4, 0))
   const pose = game.at(vec2(5, 0))
   if (me.z < 0.01) {
-    const at = [vec4(0, 0, 0, 0), vec4(0, 0, 0, 0), vec4(1.35, 0.42, 0.8, 0.1), vec4(0, 9, 0, 0), vec4(0.18, 1.2, 0, 1.2), vec4(0, 1, 0, 3), vec4(0, 0, 0, 0)]
+    const at = [vec4(0, 0, 0, 0), vec4(0, 0, 0, 0), vec4(1.35, 0.42, 0.8, 0.1), vec4(0, 9, 0, 0), vec4(0.18, 1.2, 0, 1.2), vec4(0, 1, 0, 3), vec4(0, 9, 0, 0)]
     return p.cell.y < 0.5 ? at[min(n, 6)]! : vec4(1.35 - n * 0.013, 0.42 - n * 0.002, 0, 0)
   }
-  const dive = held()
+  const hand = held()
+  const dive = hand.x
   if (p.cell.y > 0.5) {
     if (n < 0.5) {
-      const spray = step(e.z, 0.03) * (0.12 + dive * 0.88) * smoothstep(0.35, 0.9, me.z)
+      const spray = step(e.z, 0.03) * (0.12 + view.z * 0.88) * smoothstep(0.35, 0.9, me.z)
       return p.cell.y < 1.5 ? vec4(me.xy, pose.z, spray) : vec4(time, me.zw, 0)
     }
     return game.at(vec2(n - 1, p.cell.y))
   }
   if (n > 5.5) {
-    return vec4(choice(me), 0, 0, 0)
+    return vec4(choice(me), hand.y, 0, 0)
   }
   let vx = me.z
   let vy = me.w - mix(LIGHT, HEAVY, dive) * dt
@@ -330,7 +394,56 @@ const tile = (x: number, y: number, wx: number, wy: number): number => {
   return mix(mix(noise(i0, j0), noise(i1, j0), u), mix(noise(i0, j1), noise(i1, j1), u), v)
 }
 
-// Sand from close by: x slope of the wind ripples, y their height, z single grains, w soft patches.
+// The digits: how far a point lies from a straight line, from a part of a ring (from one angle to another, in turns),
+// and from the lines of a digit.
+const stroke = (x: number, y: number, ax: number, ay: number, bx: number, by: number): number => {
+  const ux = bx - ax
+  const uy = by - ay
+  const t = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy), 0, 1)
+  return length(vec2(x - ax - ux * t, y - ay - uy * t))
+}
+
+const arc = (x: number, y: number, r: number, from: number, to: number): number => {
+  const a = mod(atan(y, x) / TAU - from, 1)
+  if (a <= to - from) {
+    return abs(length(vec2(x, y)) - r)
+  }
+  return min(length(vec2(x - r * cos(from * TAU), y - r * sin(from * TAU))), length(vec2(x - r * cos(to * TAU), y - r * sin(to * TAU))))
+}
+
+const glyph = (n: number, x: number, y: number): number => {
+  if (n < 0.5) {
+    return abs(length(vec2(x, max(abs(y) - 0.2, 0))) - 0.28)
+  }
+  if (n < 1.5) {
+    return min(stroke(x, y, 0.06, -0.48, 0.06, 0.48), stroke(x, y, 0.06, 0.48, -0.16, 0.32))
+  }
+  if (n < 2.5) {
+    return min(arc(x, y - 0.21, 0.27, -0.11, 0.46), min(stroke(x, y, 0.21, 0.04, -0.27, -0.48), stroke(x, y, -0.27, -0.48, 0.28, -0.48)))
+  }
+  if (n < 3.5) {
+    return min(arc(x, y - 0.24, 0.24, -0.25, 0.42), arc(x, y + 0.22, 0.26, -0.42, 0.25))
+  }
+  if (n < 4.5) {
+    return min(stroke(x, y, 0.1, 0.48, -0.3, -0.2), min(stroke(x, y, -0.3, -0.2, 0.32, -0.2), stroke(x, y, 0.14, 0.1, 0.14, -0.48)))
+  }
+  if (n < 5.5) {
+    return min(arc(x, y + 0.19, 0.29, -0.4, 0.34), min(stroke(x, y, -0.17, 0.48, 0.24, 0.48), stroke(x, y, -0.17, 0.48, -0.2, 0.04)))
+  }
+  if (n < 6.5) {
+    return min(abs(length(vec2(x, y + 0.2)) - 0.28), stroke(x, y, -0.25, -0.08, 0.1, 0.48))
+  }
+  if (n < 7.5) {
+    return min(stroke(x, y, -0.28, 0.48, 0.28, 0.48), stroke(x, y, 0.28, 0.48, -0.1, -0.48))
+  }
+  if (n < 8.5) {
+    return min(abs(length(vec2(x, y - 0.26)) - 0.22), abs(length(vec2(x, y + 0.22)) - 0.26))
+  }
+  return min(abs(length(vec2(x, y - 0.2)) - 0.28), stroke(x, y, 0.25, 0.08, -0.1, -0.48))
+}
+
+// Sand from close by: x wind ripples, y single grains, z soft patches. And w, for the numbers: ten digits, eight in the first row,
+// as (the roots of) distances to their lines.
 const grit = buffer({ size: [448, 256], once: true, filter: 'mipmap', wrap: 'repeat' }, p => {
   const x = p.uv.x
   const y = p.uv.y
@@ -347,7 +460,9 @@ const grit = buffer({ size: [448, 256], once: true, filter: 'mipmap', wrap: 'rep
     a = a * 0.55
     f = f * 2
   }
-  return vec4(0.5 + 0.32 * cos(bent) * (1 + 0.55 * cos(turn)), 0.5 + 0.5 * sin(bent), noise(p.cell.x + 0.5, p.cell.y * 1.37), soft)
+  const digit = floor(p.uv.x * 8) + floor(p.uv.y / 0.375) * 8
+  const line = digit < 9.5 ? glyph(digit, (fract(p.uv.x * 8) - 0.5) * 1.05, (fract(p.uv.y / 0.375) - 0.5) * 1.4) : 1
+  return vec4(0.5 + 0.32 * cos(bent) * (1 + 0.55 * cos(turn)), noise(p.cell.x + 0.5, p.cell.y * 1.37), soft, sqrt(line))
 })
 
 // Soft noises: x for stone, y large lumps, z small ones, w streaks for blown sand.
@@ -468,7 +583,7 @@ const wisp = (x: number, y: number): number => {
 }
 
 // Clouds: how thick (x), how much light they catch from below (y). Clouds of the smallest stars (z) and dark lanes in them (w).
-const clouds = buffer({ size: [1024, 512], once: true, filter: 'mipmap', wrap: 'repeat' }, p => {
+const clouds = buffer({ size: [1024, 512], once: true, wrap: 'repeat' }, p => {
   const x = p.uv.x
   const y = p.uv.y
   const here = smoothstep(0.42, 0.95, wisp(x, y))
@@ -687,7 +802,7 @@ const mesa = (q: vec3, slim: number): number => {
 }
 
 const stoneAt = (q: vec3, kind: number): number => {
-  return kind < 0.5 ? colossus(q) : kind < 1.5 ? ring(q) : kind < 2.5 ? gate(q) : kind < 3.5 ? columns(q) : kind < 5.5 ? aqueduct(q) : kind < 6.5 ? palm(q) : fallen(q)
+  return kind < 0.5 ? gate(q) : kind < 1.5 ? aqueduct(q) : kind < 2.5 ? palm(q) : kind < 3.5 ? colossus(q) : kind < 4.5 ? ring(q) : kind < 5.5 ? columns(q) : fallen(q)
 }
 
 // Looks at a stone from the front. Light from the right (x), light of the sky (y), light from the left (z), inside or how close to it (w).
@@ -705,7 +820,7 @@ const carve = (x: number, y: number, kind: number): vec4 => {
   for (let i = 0; i < 64; i++) {
     const e = vec3(mode == 2 || mode == 3 ? -0.004 : 0.004, mode < 2.5 ? -0.004 : 0.004, mode == 1 || mode == 3 ? -0.004 : 0.004)
     const at = vec3(mode < 0.5 ? vec3(x, y, z) : mode < 4.5 ? vec3(o + e) : mode < 7.5 ? vec3(o + m * t) : vec3(o + sunny * t))
-    const d = kind > 7.5 ? mesa(at, kind - 8) : stoneAt(at, kind)
+    const d = kind > 6.5 ? mesa(at, kind - 7) : stoneAt(at, kind)
     if (mode < 0.5) {
       if (d < near) {
         near = d
@@ -741,17 +856,32 @@ const carve = (x: number, y: number, kind: number): vec4 => {
   const right = max(dot(m, sunny), 0) * smoothstep(0, 1, free) * wear
   const left = max(dot(m, normalize(vec3(-0.86, 0.3, 0.1))), 0) * open
   const above = (0.42 + 0.3 * m.y - 0.16 * m.z + 0.12 * m.x) * (0.25 + 0.75 * open) * wear
-  const lit = kind < 0.5 ? 0.12 + 0.88 * smoothstep(0.016, 0.034, hollow(askew(o))) : 1
+  const lit = kind == 3 ? 0.12 + 0.88 * smoothstep(0.016, 0.034, hollow(askew(o))) : 1
   return vec4(vec3(clamp(vec3(vec3(right, above, left) * lit), 0, 1)), 1 - max(near, 0) / 0.012)
 }
 
-const ruins = buffer({ size: [1280, 640], once: true, filter: 'mipmap' }, p => {
-  const n = floor(p.uv.y * 2) * 4 + floor(p.uv.x * 4)
-  return carve(n > 3.5 && n < 5.5 ? p.uv.x * 8 - 2 : fract(p.uv.x * 4) * 2 - 1, fract(p.uv.y * 2) * 2 - 0.04, n)
+// Two sheets: 0 the gate, 1 the aqueduct, 2 the hand; 3 the giant, 4 the ring, 5 the columns, 6 the face. One unit is 192 points.
+// Where the middle of each of them stands.
+const middleOf = (kind: number): number => {
+  const at = [164, 660, 1072, 116, 412, 812, 1180]
+  return at[kind]!
+}
+
+const ruins = buffer({ size: [1168, 384], once: true, filter: 'mipmap' }, p => {
+  const x = p.uv.x * 1168
+  const kind = x < 328 ? 0 : x < 984 ? 1 : 2
+  return carve((x - middleOf(kind)) / 192, p.uv.y * 2 - 0.04, kind)
 })
 
-const rocks = buffer({ size: [2048, 512], once: true, filter: 'mipmap', wrap: 'repeat' }, p => {
-  return carve(p.uv.x * 8, fract(p.uv.y * 2), p.uv.y < 0.5 ? 8 : 9)
+const giants = buffer({ size: [1304, 384], once: true, filter: 'mipmap' }, p => {
+  const x = p.uv.x * 1304
+  const kind = 3 + step(228, x) + step(612, x) + step(1014, x)
+  return carve((x - middleOf(kind)) / 192, p.uv.y * 2 - 0.04, kind)
+})
+
+// The mesas, and above them, twice side by side at half the size, the towers: those are only seen from very far.
+const rocks = buffer({ size: [2048, 320], once: true, filter: 'mipmap', wrap: 'repeat' }, p => {
+  return p.uv.y < 0.6 ? carve(p.uv.x * 8, p.uv.y * 1.25, 7) : carve(fract(p.uv.x * 2) * 8, p.uv.y * 2.5 - 1.5, 8)
 })
 
 // ---------------------------------------------------------------- the sky
@@ -769,98 +899,108 @@ const rays: Buffer = buffer({ size: [256, 144], float: 16 }, p => {
     sum = vec3(sum + vec3(rays.sample(vec2(p.uv + to * (t / 36))).w, rays.sample(vec2(p.uv + to * (t / 6))).x, rays.sample(vec2(p.uv + to * t)).y) / 6)
   }
   const dust = mist.sample(vec2((p.uv - o.xy) * vec2(ratio(), 1) * (0.33 / max(d, 0.001)) + 0.5 + time * 0.003), 0).y
-  return vec4(sum.xy, sum.z * (0.2 + 0.8 * smoothstep(0.36, 0.66, dust)) * exp(-d * 1.3), (1 - stage.sample(p.uv).a) * exp(-max(d - o.z, 0) * 9))
+  return vec4(sum.xy, sum.z * (0.2 + 0.8 * smoothstep(0.36, 0.66, dust)) * exp(-d * 1.3), (1 - spark.sample(p.uv).a) * exp(-max(d - o.z, 0) * 9))
 })
 
-// Air near the horizon, for a place across the window.
+// Air near the horizon, by how near to the sun it is: 1 below it, falling to 0 far to the side.
+const airAt = (g: number): vec3 => {
+  const g2 = g * g
+  const g5 = g2 * g2 * g
+  return vec3(tint(LOW) * (0.72 - 0.2 * g2 * g) + tint(SUN) * (0.3 * g5 * g5 + 0.08 * g2))
+}
+
+// The same, by how far to the side of the sun it is (x is that here, and in what follows).
 const airOf = (x: number): vec3 => {
-  const d = aside(x)
-  return vec3(tint(LOW) * (0.72 - 0.2 * exp(-d * d * 1.2)) + tint(SUN) * (0.3 * exp(-d * d * 4) + 0.08 * exp(-d * d * 0.8)))
+  return airAt(exp(-x * x * 0.4))
 }
 
 // The light that hangs in the air, with the shadows of the stones in it.
-const beams = (uv: vec2): vec3 => {
-  const d = length(vec2(aside(uv.x), uv.y - sun().y))
-  return vec3(vec3(mix(vec3(tint(SUN) * vec3(1, 0.8, 0.66)), vec3(tint(LOW) * vec3(1.5, 1.5, 2.2)), smoothstep(0.1, 0.9, d))) * ((rays.sample(uv).z * 1.5 + 0.08 * exp(-d * 3.2)) * (1 - 0.5 * night())))
+const beams = (uv: vec2, x: number): vec3 => {
+  const d = length(vec2(x, uv.y - SUNLINE))
+  return vec3(vec3(mix(tint(NEAR), tint(WIDE), smoothstep(0.1, 0.9, d))) * (rays.sample(uv).z * 1.5 + 0.08 * exp(-d * 3.2)))
 }
 
-// Stone in the haze: its two baked lights, the haze before it, how high above its foot.
-const stone = (t: vec4, uv: vec2, haze: number, up: number): vec3 => {
-  const x = aside(uv.x)
+// Stone in the haze: its two baked lights, the air there and how much of it is before it, how high above its foot.
+const stone = (t: vec4, x: number, air: vec3, haze: number, up: number): vec3 => {
   const lit = mix(t.z * 1.4, t.x, smoothstep(0.06, -0.06, x))
-  const body = vec3(vec3(0.8, 0.55, 0.42) * (tint(SUN) * lit * 1.7 + (tint(SHADE) * 1.1 + tint(MID) * 0.4) * t.y))
-  return vec3(mix(body, airOf(uv.x), haze + (1 - haze) * 0.8 * exp(-up * 17)))
+  const body = vec3(tint(LIT) * lit + tint(DIM) * t.y)
+  return vec3(mix(body, air, haze + (1 - haze) * 0.8 * exp(-up * 17)))
 }
 
-// The sky at half the sharpness: colours, clouds, the Milky Way and the two farthest rows of rock. (w: what covers the sun.)
+// The same, ready to be laid over the sky, with the light that hangs before it.
+const solidStone = (t: vec4, x: number, air: vec3, haze: number, up: number, beam: vec3): vec4 => {
+  const cover = smoothstep(0.35, 0.65, t.w)
+  return vec4(vec3(stone(t, x, air, haze, up) + beam * 0.3) * cover, cover)
+}
+
+// The sky at half the sharpness: colours, clouds, the Milky Way, the farthest giant and row of rock, light in the air. (w: what covers the sun.)
 const heaven = buffer({ scale: 0.5, float: 16 }, p => {
   const uv = vec2(p.uv.x, 0.355 + 0.645 * p.uv.y)
   const o = sun()
   const light = tint(SUN)
+  const low = tint(LOW)
+  const middle = tint(MID)
+  const top = tint(TOP)
   const dark = night()
-  const x = (uv.x - o.x) * ratio()
-  const y = uv.y - o.y
+  const wide = uv.x * ratio()
+  const x = wide - o.x * ratio()
+  const side = aside(uv.x)
+  const air = airOf(side)
   const h = clamp((uv.y - SKYLINE) / (1 - SKYLINE), 0, 1)
-  const away = length(vec2(aside(uv.x), y * 1.2))
+  const away = length(vec2(side, (uv.y - SUNLINE) * 1.2))
   // From the amber round the sun through rose and plum to deep teal.
   const turn = away * 0.62 + h * 0.42
-  let color = vec3(mix(tint(LOW), tint(MID), smoothstep(0.1, 0.6, turn)))
-  color = vec3(mix(color, tint(TOP), smoothstep(0.46, 1.2, turn)))
-  color = vec3(color + light * vec3(0.95, 0.8, 0.7) * (0.42 * exp(-away * 4.6)) + tint(LOW) * (0.4 * exp(-away * 2.2)))
-  color = vec3(mix(color, airOf(uv.x), 0.75 * exp(-h * 10)))
+  let color = vec3(mix(low, middle, smoothstep(0.1, 0.6, turn)))
+  color = vec3(mix(color, top, smoothstep(0.46, 1.2, turn)))
+  color = vec3(color + light * vec3(0.95, 0.8, 0.7) * (0.42 * exp(-away * 4.6)) + low * (0.4 * exp(-away * 2.2)))
+  color = vec3(mix(color, air, 0.75 * exp(-h * 10)))
   const clear = color
   // The Milky Way: a wide blue band, a warm heart with violet clouds, dark lanes along it. Near the moon it pales.
-  const slant = (uv.y - 0.45) * 0.78 - (uv.x - 0.3) * ratio() * 0.62
-  const band = clouds.sample(vec2((uv.x * ratio() * 0.78 + uv.y * 0.62) * 0.36, slant * 1.1), 0)
+  const slant = (uv.y - 0.45) * 0.78 - (wide - 0.3 * ratio()) * 0.62
+  const band = clouds.sample(vec2((wide * 0.78 + uv.y * 0.62) * 0.36, slant * 1.1), 0)
   const core = exp(-sq(slant * 9 + (band.z - 0.5) * 1.6))
   const heart = vec3(mix(vec3(0.28, 0.16, 0.19), vec3(0.22, 0.13, 0.27), smoothstep(0, 0.9, band.x)))
   const milk = vec3(vec3(0.045, 0.1, 0.21) * exp(-slant * slant * 22) + heart * (core * (0.1 + 0.9 * band.w)))
   color = vec3(color + milk * (sq(dark) * smoothstep(0, 0.3, h) * smoothstep(0, 0.62, away) * (0.45 + band.z * band.z)))
   // A giant twice as tall as the others, so far away that he is hardly more than a shadow. The clouds pass before him.
+  // (The ride begins again when way is 8. By then he has come by twice, and the rocks eight times.)
   const way = game.at(vec2(5, 0)).w / 256
   const k = o.z / 0.118
   const unit = 0.29 * k
-  const off = (mod(x + way * 0.6 + 0.42 * k + 1.4, 2.8) - 1.4) / unit
-  const g = ruins.sample(vec2(0.125 + clamp(off, -1, 1) * 0.124, 0.01 + clamp((uv.y - 0.405) * 0.25 / unit, 0, 0.48)), 0)
-  const cg = smoothstep(0.3, 0.7, g.w) * step(abs(off), 0.98) * step(uv.y, 0.405 + 1.92 * unit)
+  const off = (mod(x + way * 0.7 + 0.42 * k + 1.4, 2.8) - 1.4) / unit
+  const g = giants.sample(vec2((middleOf(3) + clamp(off, -0.56, 0.54) * 190.5) / 1304, 0.02 + clamp((uv.y - 0.405) * 0.5 / unit, 0, 0.96)), 0)
+  const cg = smoothstep(0.3, 0.7, g.w) * step(abs(off), 0.56) * step(uv.y, 0.405 + 1.92 * unit)
   const giant = vec3(vec3(0.8, 0.55, 0.42) * (light * (mix(g.z * 1.4, g.x, smoothstep(0.06, -0.06, x)) * 1.5) + tint(SHADE) * g.y))
-  color = vec3(mix(color, vec3(mix(giant, vec3(mix(clear, airOf(uv.x), 0.8 * exp(-(uv.y - 0.405) * 6))), 0.62)), cg))
+  color = vec3(mix(color, vec3(mix(giant, vec3(mix(clear, air, 0.8 * exp(-(uv.y - 0.405) * 6))), 0.62)), cg))
   // After dark a light burns under his hood.
   const lamp = sq((off - 0.185) * 11) + sq(((uv.y - 0.405) / unit - 1.4) * 8)
   color = vec3(color + vec3(1, 0.5, 0.17) * ((0.3 * exp(-lamp) + 0.5 * exp(-lamp * 14)) * dark * (0.85 + 0.1 * sin(time * 0.9) + 0.05 * sin(time * 2.3))))
   // Two sheets of thin cloud; the sun lights them from below.
   let shut = cg
+  const sheer = smoothstep(0.015, 0.16, h) * (1 - 0.6 * dark * exp(-slant * slant * 14))
+  const veil = vec3(middle * 0.5 + top * 0.4)
+  const glow = vec3(light * vec3(1, 0.62, 0.5) * (1.42 * exp(-away * 3.3) + 0.09 * exp(-away * 0.9)) + low * 0.33)
   for (let j = 0; j < 2; j++) {
-    const c = clouds.sample(vec2((uv.x * ratio() + time * (0.002 + j * 0.0015)) / (2.3 - j * 0.7) + j * 0.37, uv.y / (0.95 - j * 0.2) + j * 0.43), 0)
-    const thick = c.x * smoothstep(0.015, 0.16, h) * (0.85 - j * 0.3) * (1 - 0.6 * dark * exp(-slant * slant * 14))
-    const glow = vec3(light * vec3(1, 0.62, 0.5) * (0.95 * exp(-away * 3.3) + 0.06 * exp(-away * 0.9)) + tint(LOW) * 0.22)
-    color = vec3(mix(color, vec3(tint(MID) * 0.5 + tint(TOP) * 0.4 + glow * (c.y * c.y * 1.5)), thick))
+    const c = clouds.sample(vec2((wide + time * (0.002 + j * 0.0015)) / (2.3 - j * 0.7) + j * 0.37, uv.y / (0.95 - j * 0.2) + j * 0.43), 0)
+    const thick = c.x * sheer * (0.85 - j * 0.3)
+    color = vec3(mix(color, vec3(veil + glow * (c.y * c.y)), thick))
     shut = max(shut, thick * 0.6)
   }
   color = vec3(color * (1 - 0.25 * smoothstep(0.3, 1, h)))
-  const b = rocks.sample(vec2((x + way * 2 + 0.77) / (1.84 * k), 0.512 + (uv.y - 0.415) / (0.46 * k)))
+  const b = rocks.sample(vec2((x + 0.77) / (3.68 * k) + way * 0.5, 0.6096 + (uv.y - 0.415) / (0.575 * k)))
   const cb = smoothstep(0.3, 0.7, b.w) * step(uv.y, 0.415 + 0.22 * k)
-  color = vec3(mix(color, stone(b, uv, 0.72, uv.y - 0.415), cb))
-  return vec4(color, max(shut, cb))
+  color = vec3(mix(color, stone(b, side, air, 0.72, uv.y - 0.415), cb))
+  return vec4(vec3(color + beams(uv, side)), max(shut, cb))
 })
 
+// A place of the window in that picture of the sky.
+const skyAt = (uv: vec2): vec4 => {
+  return heaven.sample(vec2(uv.x, uv.y * 1.5503876 - 0.5503876))
+}
+
 // The stage: everything is drawn into it, as light (solid things with alpha 1, glowing ones with less: those add up).
-// It starts with the sky and the sun's disc, pale on top and deeper below.
-// At night that is a moon with its seas.
-const stage = buffer({ float: 16 }, p => {
-  if (p.uv.y < 0.36) {
-    return vec4(0, 0, 0, 1)
-  }
-  const o = sun()
-  const back = heaven.sample(vec2(p.uv.x, (p.uv.y - 0.355) / 0.645))
-  const x = (p.uv.x - o.x) * ratio() / o.z
-  const y = (p.uv.y - o.y) / o.z
-  const r = length(vec2(x, y))
-  const disc = smoothstep(1 + 0.8 / (o.z * res.y), 1 - 0.8 / (o.z * res.y), r) * (1 - back.w)
-  const day = vec3(tint(SUN) * vec3(1.6, 1.3, 0.95) + vec3(0.1, 0.34, 0.16) * smoothstep(-1, 0.9, y))
-  const moon = vec3(mix(vec3(1, 0.8, 0.74), vec3(0.7, 0.85, 1), night() * 2 - 1) * (sq(wall.sample(vec2(0.5 + x / 2.1, 0.5 + y / 2.1)).w) * (1.2 - r * r * 0.3)) + back.rgb * (1.1 - 1.1 * night()))
-  return vec4(vec3(mix(back.rgb, vec3(mix(day, moon, smoothstep(0.1, 0.5, night()))), disc) + beams(p.uv)), back.w)
-})
+// It starts with the sky.
+const stage = buffer({ float: 16 }, p => p.uv.y < 0.36 ? vec4(0, 0, 0, 1) : skyAt(p.uv))
 
 // ---------------------------------------------------------------- far away
 
@@ -885,32 +1025,54 @@ const placeOf = (n: number): vec4 => {
   return vec4(sun().x * ratio() + mod(from[n]! * k - game.at(vec2(5, 0)).w / 256 * (g * 2 + 4) + 2.4, 4) - 2.4, low[g]!, unitOf(g), haze[g]!)
 }
 
-// The sheet of ruins has two rows. The place along a row comes with the ruin; the rest is the same for all of a size.
-const ruin = (uv: vec2, from: number, unit: number, low: number, row: number): vec4 => {
-  return ruins.sample(vec2(uv.x * ratio() * 0.125 / unit + from, (uv.y - low) * 0.25 / unit + 0.01 + row))
+// A place on a sheet so many points wide. Where a ruin begins comes with it; the rest is the same for all of a size.
+const placeIn = (uv: vec2, from: number, unit: number, low: number, wide: number): vec2 => {
+  return vec2((uv.x * ratio() * 192 / unit + from) / wide, (uv.y - low) * 0.5 / unit + 0.02)
 }
 
-// 0-419 stars, 420 the nearest row of rock, 421-429 ruins.
-const far = shapes({ count: 4, instances: 430, cover: 0.67, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// How high the nearest row of rock stands at a place of its picture: halved until it is known.
+const peak = (u: number): number => {
+  let top = 0
+  let step = 0.1875
+  for (let j = 0; j < 7; j++) {
+    top += rocks.sample(vec2(u, (top + step) * 1.6), log(rocks.size.x / 256) * 1.4427).w > 0.03 ? step : 0
+    step = step / 2
+  }
+  return top + 0.006
+}
+
+// 0-419 stars, 420 the sun or the moon, 421-440 the nearest row of rock in upright pieces, each as tall as its rock.
+const horizon = shapes({ count: 4, instances: 441, cover: 0.23, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const o = sun()
   const k = o.z / 0.118
-  const cx = mod(v, 2)
-  const cy = floor(v / 2)
-  const way = game.at(vec2(5, 0)).w / 256
-  if (i == 420) {
-    return { at: vec2(cx * 2 - 1, (0.405 + cy * 0.21 * k) * 2 - 1), a: vec4(0, 0, 0.56, 0.405), b: vec4((way * 3 + 1.54 - o.x * ratio()) / (2.88 * k), 0, 0, 0) }
+  const cx = mod(v, 2) * 2 - 1
+  const cy = floor(v / 2) * 2 - 1
+  if (i > 420.5) {
+    const x0 = (i - 421) / 20
+    const x1 = (i - 420) / 20
+    const from = game.at(vec2(5, 0)).w / 256 + (1.54 - o.x * ratio()) / (2.88 * k)
+    const scale = ratio() / (2.88 * k)
+    const left = peak(from + x0 * scale)
+    const right = peak(from + x1 * scale)
+    let most = max(left, right)
+    let lift = 0
+    for (let j = 1; j < 8; j++) {
+      const here = peak(from + mix(x0, x1, j / 8) * scale)
+      most = max(most, here)
+      lift = max(lift, here - mix(left, right, j / 8))
+    }
+    // The upper edge slopes with the rocks, or lies level where that is lower. (No rock is as tall as 0.35: above it the towers begin.)
+    const isLevel = max(left, right) + lift > 0.35 || (left + right) * 0.5 + lift > most
+    const low = under(x0, x1, 0)
+    const foot = min(low.x, low.y) > 0.405 ? (cx < 0 ? low.x : low.y) : 0.405
+    const top = 0.405 + ((isLevel ? most : (cx < 0 ? left : right) + lift) - 0.012) * 0.55 * k
+    const x = cx < 0 ? x0 : x1
+    return { at: vec2(x * 2 - 1, (cy > 0 ? max(top, foot) : foot) * 2 - 1), a: vec4(0, 0, aside(x), 0), b: vec4(from, 0, 0, 2) }
   }
-  if (i > 420) {
-    // Which ruin; the size, the haze before it and the place of its foot are the same for all of a size.
-    const kind = [4, 6, 2, 4, 1, 0, 0, 3, 7]
-    const tall = [1.94, 1.74, 1.94, 1.77, 1.61, 0, 1.45, 1.28]
-    const n = i - 421
-    const which = kind[n]!
-    const wide = which == 4 ? 2 : 1
-    const me = placeOf(n)
-    const at = vec2((me.x + (cx * 2 - 1) * wide * me.z) / ratio(), me.y + cy * tall[which]! * me.z)
-    const from = mod(which, 4) / 4 + wide * 0.125 - me.x * 0.125 / me.z
-    return { at: vec2(at * 2 - 1), a: vec4(0, 0, me.w, me.y), b: vec4(from, 0, 0, planOf(n) * 2 + 1 + step(3.5, which)), hide: me.x > ratio() + 2 * me.z || me.x < -2 * me.z }
+  if (i > 419.5) {
+    const wide = 1 + 1 / (o.z * res.y)
+    const at = vec2(o.x + cx * wide * o.z / ratio(), o.y + cy * wide * o.z)
+    return { at: vec2(at * 2 - 1), a: vec4(0, 0, aside(at.x), 0), b: vec4(0.8 / (o.z * res.y), 0, 0, 1) }
   }
   // Every second one belongs to the Milky Way.
   const off = (noise(i, 6) + noise(i, 7) - 1) * 0.2
@@ -923,34 +1085,99 @@ const far = shapes({ count: 4, instances: 430, cover: 0.67, draw: 'strip', into:
   // By day only a few, far from the sun and high up.
   const day = smoothstep(1.05, 1.6, near + high * 0.5) * smoothstep(0.1, 0.5, high) * (0.12 + power)
   const show = mix(day, smoothstep(0.25, 0.8, near) * smoothstep(0, 0.25, high) * (0.3 + 1.6 * power), night())
-  const beat = 0.85 + 0.15 * sin(time * (0.7 + noise(i, 5) * 1.6) + i)
-  return { at: vec2(vec2(at + vec2(cx * 2 - 1, cy * 2 - 1) * wide / res) * 2 - 1), a: vec4((cx * 2 - 1) * wide, (cy * 2 - 1) * wide, show * beat * (1 - heaven.sample(vec2(at.x, (at.y - 0.355) / 0.645), 0).a), 0), b: vec4(0, mix(0.66, 1, noise(i, 4)), power, 9), hide: show < 0.01 }
+  // They twinkle, and go out behind the clouds, the far giant and the rocks.
+  const shine = show * (0.85 + 0.15 * sin(time * (0.7 + noise(i, 5) * 1.6) + i)) * (1 - skyAt(at).a)
+  return { at: vec2(vec2(at + vec2(cx, cy) * wide / res) * 2 - 1), a: vec4(cx * wide, cy * wide, 0, 0), b: vec4(shine, mix(0.66, 1, noise(i, 4)), power, 0), hide: shine < 0.01 }
 }, s => {
-  const n = s.b.w
-  if (n > 8.5) {
+  const x = s.a.x
+  const y = s.a.y
+  if (s.b.w < 0.5) {
     const r = length(s.a.xy)
-    const spikes = exp(-min(abs(s.a.x), abs(s.a.y)) * 2.4) * exp(-r * 0.6) * s.b.z * 0.6
-    return vec4(vec3(s.b.y, 0.8, 1.66 - s.b.y) * ((exp(-r * r * (1.4 - s.b.z * 0.8)) + spikes) * s.a.z), 0)
+    const spikes = exp(-min(abs(x), abs(y)) * 2.4 - r * 0.6) * s.b.z * 0.6
+    return vec4(vec3(s.b.y, 0.8, 1.66 - s.b.y) * ((exp(-r * r * (1.4 - s.b.z * 0.8)) + spikes) * s.b.x), 0)
+  }
+  // The light that hangs before both.
+  const beam = beams(s.uv, s.a.z)
+  if (s.b.w < 1.5) {
+    // The sun's disc, pale on top and deeper below. At night that is a moon with its seas. Alpha 0: light still comes past it from the sky.
+    const o = sun()
+    const back = skyAt(s.uv)
+    const u = (s.uv.x - o.x) * ratio() / o.z
+    const v = (s.uv.y - o.y) / o.z
+    const r = length(vec2(u, v))
+    const day = vec3(tint(SUN) * vec3(1.6, 1.3, 0.95) + vec3(0.1, 0.34, 0.16) * smoothstep(-1, 0.9, v))
+    const moon = vec3(mix(vec3(1, 0.8, 0.74), vec3(0.7, 0.85, 1), night() * 2 - 1) * (sq(wall.sample(vec2(0.5 + u / 2.1, 0.5 + v / 2.1)).w) * (1.2 - r * r * 0.3)) + back.rgb * (1.1 - 1.1 * night()))
+    return vec4(vec3(vec3(mix(day, moon, smoothstep(0.1, 0.5, night()))) + beam - back.rgb) * (smoothstep(1 + s.b.x, 1 - s.b.x, r) * (1 - back.w)), 0)
   }
   const k = sun().z / 0.118
+  const t = rocks.sample(vec2(s.uv.x * ratio() / (2.88 * k) + s.b.x, (s.uv.y - 0.405) / (0.34375 * k) + 0.0192))
+  return solidStone(t, s.a.z, airOf(s.a.z), 0.56, s.uv.y - 0.405, beam)
+})
+
+// Nine ruins and the cloth on them, row by row, so that what is nearer stands in front: 0-3 the far ruins, 4-8 their cloth,
+// 9-10 those half way, 11 a ribbon, 12-14 the near ones, 15-16 their cloth.
+const far = shapes({ count: 4, instances: 17, cover: 0.31, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  const cx = mod(v, 2) * 2 - 1
+  const cy = floor(v / 2) * 2 - 1
+  if (abs(i - 6) < 2.5 || abs(i - 11) < 0.5 || i > 14.5) {
+    // Ribbons that stream from the staffs and towers, banners that hang from the arches.
+    const n = i < 8.5 ? i - 4 : i < 11.5 ? 5 : i - 9
+    const on = [2, 0, 0, 3, 3, 5, 6, 7]
+    const x = [0.66, -0.69, -0.02, -0.69, -0.02, 0.2, 0.2, -0.6]
+    const y = [1.86, 1.1, 1.1, 1.1, 1.1, 1.14, 1.14, 1.44]
+    const hangs = [0, 1, 1, 1, 1, 0, 0, 1]
+    const hang = hangs[n]!
+    const it = placeOf(on[n]!)
+    const along = (cx * 0.5 + 0.5) * mix(1.1, 0.8, hang)
+    const wide = mix(0.075, 0.11, hang)
+    const soft = 1.4 / (wide * it.z * res.y)
+    // How far to the side the waves carry it, in half widths: little where it is tied.
+    const sway = (cx < 0 ? mix(0.95, 1.03, hang) : mix(2.55, 1.75, hang)) + soft
+    const side = cy * wide * sway
+    const at = vec2((it.x + (x[n]! + mix(along, side, hang)) * it.z) / ratio(), it.y + (y[n]! + mix(side, -along, hang)) * it.z)
+    return { at: vec2(at * 2 - 1), a: vec4(cx * 0.5 + 0.5, cy * sway, n * 1.7, aside(at.x)), b: vec4(it.w, soft, smoothstep(0.08, 0.2, it.x - front()), 3 + hang), hide: it.x < front() || it.x > ratio() + it.z }
+  }
+  // Which ruin of the sheets, how far each of them reaches to the left and to the right, and how tall it is.
+  const kind = [1, 2, 0, 1, 4, 3, 3, 5, 6]
+  const left = [0.81, 1.68, 0.41, 0.56, 0.91, 1, 0.83]
+  const right = [0.81, 1.64, 0.47, 0.54, 1, 1, 0.6]
+  const tall = [1.92, 1.56, 1.4, 1.93, 1.7, 1.73, 1.23]
+  const n = i < 3.5 ? i : i < 11.5 ? i - 5 : i - 6
+  const which = kind[n]!
+  const me = placeOf(n)
+  const x0 = clamp((me.x - left[which]! * me.z) / ratio(), 0, 1)
+  const x1 = clamp((me.x + right[which]! * me.z) / ratio(), 0, 1)
+  const low = under(x0, x1, 0)
+  const foot = min(low.x, low.y) > me.y ? (cx < 0 ? low.x : low.y) : me.y
+  const at = vec2(cx < 0 ? x0 : x1, cy < 0 ? foot : me.y + tall[which]! * me.z)
+  return { at: vec2(at * 2 - 1), a: vec4(me.w, me.y, 0, aside(at.x)), b: vec4(middleOf(which) - me.x * 192 / me.z, 0, 0, planOf(n)), hide: x1 - x0 < 0.0001 }
+}, s => {
+  const n = s.b.w
+  const air = airOf(s.a.w)
+  if (n > 2.5) {
+    const x = s.a.x
+    const hang = n - 3
+    const light = tint(SUN)
+    const turn = x * 6.5 - time * 1.7 + s.a.z
+    // A ribbon is narrow where it is tied.
+    const v = abs((s.a.y - sin(turn) * x * mix(1.5, 0.7, hang)) * (1 + 3.5 * (1 - hang) * exp(-x * 13)))
+    const solid = smoothstep(1 + s.b.y, 1 - s.b.y, v) * smoothstep(0, 0.03, 0.97 - 0.14 * (1 - v) - x) * s.b.z
+    // The same golden signs as on the traveller's scarf.
+    const rune = smoothstep(0.1 + s.b.y, 0.05, abs(abs(fract(x * mix(7, 3.6, hang)) - 0.5) * 2 + v - 0.56)) * step(x, 0.86)
+    const gold = max(rune, smoothstep(0.1 + s.b.y, 0.04, abs(v - 0.87)) * 0.7)
+    const color = vec3(vec3(mix(tint(SCARF), vec3(light * vec3(0.95, 0.72, 0.4)), gold * 0.5)) * (dot(light, vec3(0.5, 0.7, 0.3)) * (0.42 + 0.26 * cos(turn)) + 0.05))
+    return vec4(vec3(mix(color, air, s.b.x * 0.5)) * solid, solid)
+  }
+  // The size and the place of the foot are the same for a whole row.
   let t = vec4(0, 0, 0, 0)
   if (n < 0.5) {
-    t = vec4(rocks.sample(vec2(s.uv.x * ratio() / (2.88 * k) + s.b.x, (s.uv.y - 0.405) / (0.55 * k) + 0.012)))
+    t = vec4(ruins.sample(placeIn(s.uv, s.b.x, unitOf(0), 0.405, 1168)))
   } else if (n < 1.5) {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(0), 0.405, 0))
-  } else if (n < 2.5) {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(0), 0.405, 0.5))
-  } else if (n < 3.5) {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(1), 0.387, 0))
-  } else if (n < 4.5) {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(1), 0.387, 0.5))
-  } else if (n < 5.5) {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(2), 0.371, 0))
+    t = vec4(giants.sample(placeIn(s.uv, s.b.x, unitOf(1), 0.387, 1304)))
   } else {
-    t = vec4(ruin(s.uv, s.b.x, unitOf(2), 0.371, 0.5))
+    t = vec4(giants.sample(placeIn(s.uv, s.b.x, unitOf(2), 0.371, 1304)))
   }
-  const cover = smoothstep(0.35, 0.65, t.w)
-  return vec4(vec3(stone(t, s.uv, s.a.z, s.uv.y - s.a.w) + beams(s.uv) * 0.3) * cover, cover)
+  return solidStone(t, s.a.w, air, s.a.x, s.uv.y - s.a.y, beams(s.uv, s.a.w))
 })
 
 // ---------------------------------------------------------------- life between the ruins
@@ -966,8 +1193,8 @@ const bird = (x: number, y: number, beat: number, late: number, px: number): num
   return max(wings, smoothstep(px, -px, (length(vec2((x - 0.05) / 0.2, (y + 0.12 * beat + 0.07) / 0.1)) - 1) * 0.1))
 }
 
-// 0-4 lantern balloons, 5-16 a flock, 17-24 cloth on the ruins, 25 a sand devil.
-const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// 0-4 lantern balloons, 5-16 a flock, 17-18 a sand devil: its foot in the dust, and the rope above.
+const life = shapes({ count: 4, instances: 19, cover: 0.063, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const pose = game.at(vec2(5, 0))
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
@@ -975,8 +1202,11 @@ const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into:
     const big = [0.05, 0.026, 0.036, 0.019, 0.023]
     const x = [1.45, 1.16, 0.62, 0.5, 1.68]
     const y = [0.8, 0.7, 0.87, 0.68, 0.66]
+    // How often each of them passes in a whole round of the ride: never a part of a time, or it would jump at the end.
+    const laps = [4, 2, 3, 1, 2]
     const r = big[i]! * sun().z / 0.118
-    const at = vec2(mod(x[i]! * ratio() / 1.78 - pose.w * big[i]! * 0.09 + 0.2, ratio() + 0.4) - 0.2, y[i]! + 0.006 * sin(time * 0.5 + i * 2))
+    const wide = ratio() + 0.4
+    const at = vec2(mod(x[i]! * ratio() / 1.78 + 0.2 - pose.w / 2048 * laps[i]! * wide, wide) - 0.2, y[i]! + 0.006 * sin(time * 0.5 + i * 2))
     return { at: vec2((at.x + cx * r * 1.15) / ratio() * 2 - 1, (at.y + (cy * 1.55 - 0.45) * r) * 2 - 1), a: vec4(cx * 1.15, cy * 1.55 - 0.45, r * res.y, 0), b: vec4(mod(i, 3), 0, 0, 0) }
   }
   if (i < 16.5) {
@@ -987,24 +1217,13 @@ const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into:
     const wide = 0.0055 + 0.002 * noise(i, 3)
     return { at: vec2(at.x * 2 - 1 + cx * wide * 2 / ratio(), (at.y + cy * wide) * 2 - 1), a: vec4(cx, cy, sin(time * 5.5 * (0.8 + noise(i, 5) * 0.4) + i * 2), wide * res.y), b: vec4(0, 0, sin(time * 5.5 * (0.8 + noise(i, 5) * 0.4) + i * 2 - 1.1), 1) }
   }
-  if (i < 24.5) {
-    // Cloth: ribbons that stream from the staffs and towers, banners that hang from the arches.
-    const n = i - 17
-    const ruinOf = [6, 5, 2, 0, 0, 3, 3, 7]
-    const x = [0.2, 0.2, 0.66, -0.69, -0.02, -0.69, -0.02, -0.6]
-    const y = [1.14, 1.14, 1.86, 1.1, 1.1, 1.1, 1.1, 1.44]
-    const hang = step(2.5, n)
-    const it = placeOf(ruinOf[n]!)
-    const along = (cx * 0.5 + 0.5) * mix(1.1, 0.8, hang)
-    const wide = mix(0.075, 0.11, hang)
-    const side = cy * wide * 2.6
-    const at = vec2(it.x + (x[n]! + mix(along, side, hang)) * it.z, it.y + (y[n]! + mix(side, -along, hang)) * it.z)
-    return { at: vec2(at.x / ratio() * 2 - 1, at.y * 2 - 1), a: vec4(cx * 0.5 + 0.5, cy * 2.6, n * 1.7, hang), b: vec4(it.w, 1.4 / (wide * it.z * res.y), smoothstep(0.08, 0.2, it.x - front()), 2), hide: it.x < front() || it.x > ratio() + it.z }
-  }
   // A sand devil dances beside the near giant.
   const k = sun().z / 0.118
   const x = placeOf(6).x + (0.045 * sin(time * 0.23) - 0.33) * k
-  return { at: vec2((x + cx * 0.11 * k) / ratio() * 2 - 1, (0.38 + (cy * 0.5 + 0.5) * 0.36 * k) * 2 - 1), a: vec4(cx, cy * 0.5 + 0.5, 0, 0), b: vec4(smoothstep(0.08, 0.25, x - front()), 0, 0, 3) }
+  const foot = i < 17.5
+  const u = foot ? cx * 0.68 : cy < 0 ? cx * 0.17 : cx < 0 ? -0.49 : 0.93
+  const y = foot ? cy * 0.14 + 0.14 : cy < 0 ? 0.28 : 0.98
+  return { at: vec2((x + u * 0.11 * k) / ratio() * 2 - 1, (0.38 + y * 0.36 * k) * 2 - 1), a: vec4(u, y, 0, 0), b: vec4(smoothstep(0.08, 0.25, x - front()), 0, 0, 2) }
 }, s => {
   const kind = s.b.w
   const light = tint(SUN)
@@ -1031,21 +1250,11 @@ const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into:
     const cords = smoothstep(px, 0, min(abs(abs(x) - mix(0.14, 0.36, clamp((y + 1.64) / 0.44, 0, 1))), abs(x))) * step(-1.64, y) * step(y, -1.2) * 0.55
     const solid = max(body, max(basket, cords))
     const wicker = vec3(vec3(0.1, 0.045, 0.02) + light * vec3(0.2, 0.12, 0.08) * smoothstep(-0.05, 0.15, x))
-    return vec4(vec3(mix(vec3(mix(wicker, color, body)), airOf(s.uv.x), 0.16)) * solid, solid)
+    return vec4(vec3(mix(vec3(mix(wicker, color, body)), airOf(aside(s.uv.x)), 0.16)) * solid, solid)
   }
   if (kind < 1.5) {
     const solid = bird(x, y, s.a.z, s.b.z, 1 / s.a.w) * 0.85
     return vec4(tint(SHADE) * 0.45 * solid, solid)
-  }
-  if (kind < 2.5) {
-    const turn = x * 6.5 - time * 1.7 + s.a.z
-    const v = y - sin(turn) * x * mix(1.5, 0.7, s.a.w)
-    const solid = smoothstep(1 + s.b.y, 1 - s.b.y, abs(v)) * smoothstep(0, 0.03, 0.97 - 0.14 * (1 - abs(v)) - x) * s.b.z
-    // The same golden signs as on the traveller's scarf.
-    const rune = smoothstep(0.1 + s.b.y, 0.05, abs(abs(fract(x * mix(7, 3.6, s.a.w)) - 0.5) * 2 + abs(v) - 0.56)) * step(x, 0.86)
-    const gold = max(rune, smoothstep(0.1 + s.b.y, 0.04, abs(abs(v) - 0.87)) * 0.7)
-    const color = vec3(vec3(mix(tint(SCARF), vec3(light * vec3(0.95, 0.72, 0.4)), gold * 0.5)) * (dot(light, vec3(0.5, 0.7, 0.3)) * (0.42 + 0.26 * cos(turn)) + 0.05))
-    return vec4(vec3(mix(color, airOf(s.uv.x), s.b.x * 0.5)) * solid, solid)
   }
   // A rope of sand that turns, wider and paler towards the top, with a cloud of dust round its foot.
   const wide = 0.05 + 0.34 * y * y
@@ -1057,7 +1266,7 @@ const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into:
   const dust = exp(-sq(x * 3.4) - sq((y - 0.06) * 11)) * (0.2 + 1.5 * swirl.y) * smoothstep(1, 0.7, abs(x)) * smoothstep(0, 0.06, y)
   const solid = min(tube * 0.9 + dust * 0.8, 1) * s.b.x
   const color = vec3(tint(SHADE) * 0.9 + light * vec3(mix(vec3(1, 0.66, 0.42), vec3(0.8, 0.85, 0.9), night())) * (0.2 + 0.28 * smoothstep(-0.6, 1, u) + 0.16 * band))
-  return vec4(vec3(mix(color, airOf(s.uv.x), 0.25)) * solid, solid)
+  return vec4(vec3(mix(color, airOf(aside(s.uv.x)), 0.25)) * solid, solid)
 })
 
 // ---------------------------------------------------------------- the dunes
@@ -1090,109 +1299,176 @@ const topOf = (x: number, i: number): number => {
   return r.w - sink(x) * r.x * LONG + r.z * d.w * rise(clamp(q < d.y ? (q - d.x) / (d.y - d.x) : (d.z - q) / (d.z - d.y), 0, 1))
 }
 
-// One strip for each row, from just above its crest down to the next nearer row.
-const land = shapes({ count: 162, instances: 5, cover: 1.08, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const x = floor(v / 2) / 80
+// The highest straight line from x0 to x1 that nowhere rises over the sand of row i or of a nearer one: its two ends.
+// What stands farther away is hidden below it.
+const under = (x0: number, x1: number, i: number): vec2 => {
+  let line = vec2(0, 0)
+  for (let j = 0; j < 5; j++) {
+    if (j >= i) {
+      const a = topOf(x0, j) - 1 / res.y
+      const b = topOf(x1, j) - 1 / res.y
+      let drop = 0
+      for (let k = 1; k < 8; k++) {
+        const x = mix(x0, x1, k / 8)
+        drop = min(drop, topOf(x, j) - 1 / res.y - mix(a, b, k / 8))
+      }
+      if (a + b + drop * 2 > line.x + line.y) {
+        line = vec2(a + drop, b + drop)
+      }
+    }
+  }
+  return line
+}
+
+// The columns the sand is cut into. One line always stands where the traveller is, as the view bends there.
+const COLUMNS = 10
+
+const lineOf = (n: number): number => {
+  const left = floor(COLUMNS * seat() + 0.5)
+  return n < left ? seat() * n / left : mix(seat(), 1, (n - left) / (COLUMNS - left))
+}
+
+// Row by row and column by column, each column in two parts: the line between them is a crest, or the end of the sand that blows off it.
+// A part reaches from just above its row down to the nearer rows, so nearly every pixel of sand is painted once.
+const land = shapes({ count: 4, instances: 100, cover: 0.674, draw: 'strip', into: stage, blend: 'over' }, (v, n) => {
+  const i = floor(n / COLUMNS / 2)
+  const column = floor(mod(n / 2, COLUMNS))
   const r = rowOf(i)
-  const q = wayOf(i, r.x) + (x - seat()) * ratio() / r.y
-  const d = duneAt(q, 4 - i)
-  const top = topOf(x, i)
-  // At a crest and behind it the strip stays high, so that there is room for the sand that blows off it.
-  const from = (q - d.y) * r.y / zoom()
-  const plume = i > 1.5 && from > -0.06 && from < 0.36 ? r.w - sink(x) * r.x * LONG + r.z * d.w + (0.02 + max(from, 0) * 0.2) * zoom() : 0
-  const low = i > 3.5 ? 0 : min(top, topOf(x, i + 1)) - 0.012
+  const way = wayOf(i, r.x)
+  const wide = r.y / ratio()
+  const from = lineOf(column)
+  const to = lineOf(column + 1)
+  const q0 = way + (from - seat()) / wide
+  const q1 = way + (to - seat()) / wide
+  // How far the blown sand flies, in dune lengths.
+  const fly = 0.34 * zoom() / r.y
+  const d0 = duneAt(q0, 4 - i)
+  const d1 = duneAt(q1, 4 - i)
+  const crest = d0.y > q0 ? d0.y : d1.y
+  const last = i > 1.5 && d0.y <= q0 ? d0.y + fly : 0
+  const cut = crest > q0 && crest < q1 ? crest : last > q0 && last < q1 ? last : q1
+  const middle = seat() + (cut - way) * wide
+  const x0 = mod(n, 2) < 0.5 ? from : middle
+  const x1 = mod(n, 2) < 0.5 && cut < q1 ? middle : to
+  // The dune of this part, and whether sand blows here.
+  const d = duneAt(way + ((x0 + x1) * 0.5 - seat()) / wide, 4 - i)
+  const px = 1 / res.y
+  const blows = i > 1.5 && way + ((x0 + x1) * 0.5 - seat()) / wide < d.y + fly
+  // Straight edges that nowhere cut into the sand: over it, and under the nearest row in front of it.
+  let high = vec2(0, 0)
+  const low = under(x0, x1, i + 1)
+  let lift = 0
+  for (let k = 0; k < 9; k++) {
+    const x = k < 0.5 ? x0 : k < 1.5 ? x1 : mix(x0, x1, (k - 1) / 8)
+    const past = (way + (x - seat()) / wide - d.y) * r.y / zoom()
+    const y = max(topOf(x, i) + px, blows && past > -0.05 ? r.w - sink(x) * r.x * LONG + r.z * d.w + (0.02 + max(past, 0) * 0.2) * zoom() : 0)
+    if (k < 0.5) {
+      high.x = y
+    } else if (k < 1.5) {
+      high.y = y
+    } else {
+      lift = max(lift, y - mix(high.x, high.y, (k - 1) / 8))
+    }
+  }
+  const x = v < 1.5 ? x0 : x1
+  const top = (v < 1.5 ? high.x : high.y) + lift
+  const foot = v < 1.5 ? low.x : low.y
   const haze = [0.7, 0.46, 0.26, 0.09, 0]
   const fine = [0, 0.1, 0.45, 0.85, 1]
-  return { at: vec2(x * 2 - 1, (mod(v, 2) > 0.5 ? max(top + 0.008, plume) : low) * 2 - 1), a: vec4(wayOf(i, r.x), i, r.y, r.z), b: vec4(r.w, r.x * LONG, haze[i]!, fine[i]!) }
+  return { at: vec2(x * 2 - 1, (mod(v, 2) > 0.5 ? top : min(foot, top)) * 2 - 1), a: vec4(way + (x - seat()) / wide, way + (0.5 - seat()) / wide, i + 0.1 + haze[i]! * 0.5, r.y), b: vec4(r.z, r.w - sink(x) * r.x * LONG, aside(x), fine[i]!), hide: x1 - x0 < 0.00001 || high.x + lift < low.x && high.y + lift < low.y }
 }, s => {
-  const row = s.a.y
-  const id = floor(4.5 - row)
+  // The number of the row, and the haze before it, share a lane.
+  const row = floor(s.a.z)
+  const haze = (s.a.z - row) * 2 - 0.2
+  const id = 4 - row
+  const span = s.a.w
   const fine = s.b.w
-  const foot = s.b.x - sink(s.uv.x) * s.b.y
-  const span = s.a.z
-  const px = 1 / res.y
+  const first = fine > 0.9 ? 1 : 0
   const light = tint(SUN)
   const shade = tint(SHADE)
-  const dark = night()
-  const x = (s.uv.x - seat()) * ratio() / span
-  const q0 = s.a.x + x
+  const keen = crisp()
+  const q0 = s.a.x
   const d0 = duneAt(q0, id)
-  const hill = s.a.w * d0.w
+  const hill = s.b.x * d0.w
   const off = abs(q0 - d0.y)
-  const side = q0 < d0.y ? d0.y - d0.x : d0.z - d0.y
-  const t0 = clamp(1 - off / side, 0, 1)
-  const deep = foot + hill * rise(t0) - s.uv.y
-  const cover = smoothstep(-0.75 * px, 0.75 * px, deep)
+  const side = 1 / (q0 < d0.y ? d0.y - d0.x : d0.z - d0.y)
+  const t0 = clamp(1 - off * side, 0, 1)
+  const bowl = t0 * t0 * (3 - 2 * t0)
+  const deep = s.b.y + hill * mix(bowl, t0 * sqrt(t0), KNIFE) - s.uv.y
+  const below = max(deep, 0)
+  const cover = clamp(deep * res.y * 0.67 + 0.5, 0, 1)
   const speed = game.at(vec2(2, 0)).z
   // How near to the sun we look: there everything glows.
-  const wide = aside(s.uv.x)
-  const glow = exp(-wide * wide * 2.4)
+  const bright = exp(-s.b.z * s.b.z * 0.4)
+  const g3 = bright * bright * bright
+  const glow = g3 * g3
+  const road = sq(sq(glow)) * g3
   // Down the side that faces us things come closer, so they grow and pass faster.
-  const near = 1 + max(deep, 0) / span * 1.5
-  const down = log(near) / 0.9
-  const mid = (0.5 - seat()) * ratio() / span
-  const q1 = s.a.x + mid + (x - mid) / near
-  // The ridges wind down towards us.
-  const q = q1 + down * (0.55 * sin(q1 * 2.3 + down * 5 + row) + 0.3 * sin(q1 * 5.1 - down * 9 + 2) - 0.3)
+  const near = 1 + below * 1.5 / span
+  const down = log(near) * 1.1111
+  const q1 = s.a.y + (q0 - s.a.y) / near
+  // The ridges wind down towards us. (Every wave of q here fits a whole number of times into the 32 dunes, and so does the
+  // picture of the sand: else they would jump where the dunes begin again.)
+  const q = q1 + down * (0.55 * sin(q1 * 2.3562 + down * 5 + row) + 0.3 * sin(q1 * 5.1051 - down * 9 + 2) - 0.3)
   const d = duneAt(q, id)
   const up = q < d.y
-  const t = clamp(up ? (q - d.x) / (d.y - d.x) : (d.z - q) / (d.z - d.y), 0, 1)
-  const calmer = exp(-down * 2.2)
-  const tilt = d.w * steep(t) / (up ? d.y - d.x : d.y - d.z) * calmer
-  const high = d.w * rise(t)
+  const flank = 1 / (up ? d.y - d.x : d.z - d.y)
+  const t = clamp((up ? q - d.x : d.z - q) * flank, 0, 1)
+  const root = sqrt(t)
+  const flat = exp(down * 2.2)
+  const calmer = 1 / flat
+  const tilt = d.w * mix(6 * t * (1 - t), 1.5 * root, KNIFE) * (up ? flank : -flank) * calmer
+  const high = d.w * mix(t * t * (3 - 2 * t), t * root, KNIFE)
   // The next crest on the sun's side throws its shadow this way.
-  const next = dunes.at(vec2(mod(floor(d.z) + 0.5, MANY), id))
-  const ray = 1 / calmer
-  const over = max(up ? d.w - (d.y - q) * ray : -1, next.z - (floor(d.z) + mix(next.x, next.w + 1, next.y) - q) * ray) - high
-  // Wind ripples along the slope, finer up the hill, in patches, on long low waves. The faster you go, the softer they are.
+  const next = game.at(vec2(cellOf(floor(d.z)), 3 + id))
+  const over = max(up ? d.w - (d.y - q) * flat : -1, next.z - (floor(d.z) + mix(next.x, next.w + 1, next.y) - q) * flat) - high
+  // Wind ripples along the slope, finer up the hill, in patches, on long low waves.
   // On the rows behind they are smaller, and drawn bolder, since the haze takes most of them. Below a crest they run on without a kink.
-  const first = smoothstep(3.1, 3.9, row)
-  const small = mix(1.4, 1, first)
-  const bold = mix(1.5, 1, first)
-  const along = q * span * 0.9 * small
-  const bend = hill * t0 * (off + 0.12 - sqrt(off * off + 0.0144)) / side
-  const across = (down * span * 3.1 + bend * 4.65 * calmer + high * 0.16 * calmer + 0.05 * sin(q * 9 + row)) * small
+  const small = 1.4 - 0.4 * first
+  const bold = 1.5 - 0.5 * first
+  const laps = floor(span * small * 28.8 + 0.5)
+  const lap = q * PART
+  const along = lap * laps
+  const bend = hill * bowl * (off + 0.12 - sqrt(off * off + 0.0144)) * side
+  const across = (down * span * 3.1 + bend * 4.65 * calmer + high * 0.16 * calmer + 0.05 * sin(q * 9.0321 + row)) * small
   const g = grit.sample(vec2(along, across), 0.1 + speed * fine * 0.3)
-  const big = grit.sample(vec2(along * 0.21 + 0.4, across * 0.17 + along * 0.1), 0)
-  const rest = crisp() * mix(1, 0.62, mix(0.7, 1, smoothstep(0.85, 1.4, speed)) * smoothstep(0, 0.17, down) * first)
-  const keep = mix(1, 0.6, smoothstep(0.35, 1, speed)) * fine * rest
-  const rip = (g.x - 0.5) * 2 * (0.3 + 0.7 * smoothstep(0.35, 0.65, g.w)) * keep
-  const swell = ((big.x - 0.5) * 1.4 + big.w - 0.5) * rest
+  const big = grit.sample(vec2(lap * floor(laps * 0.21 + 0.5) + 0.4, across * 0.17 + lap * floor(laps * 0.1 + 0.5)), 0)
+  // The nearest sweep past many times a second: there they are weaker, or they would flicker, and right below the sun too.
+  const keep = fine * keen
+  const rip = (g.x - 0.5) * bold * (1 - 0.6 * road) * (0.3 + 0.7 * smoothstep(0.35, 0.65, g.z)) * keep
+  const swell = ((big.x - 0.5) * 1.4 + big.z - 0.5) * keen
   // The farther a shadow falls, the softer its edge.
   const soft = 0.012 + down * 0.05 + 0.03 * abs(q - d.y)
-  const lit = (1 - smoothstep(-soft, soft, over + rip * 0.014 + swell * 0.018)) * (up ? 0 : smoothstep(0, 1.5 * px / span + down * 0.05, q - d.y))
+  const lit = (1 - smoothstep(-soft, soft, over + rip * 0.014 + swell * 0.018)) * (up ? 0 : smoothstep(0, 1.5 / (res.y * span) + down * 0.05, q - d.y))
   // The sun is low: what leans towards it burns, what lies flat stays deep orange.
-  const face = clamp(0.1 - tilt * 0.36 + (rip * 0.24 + swell * 0.17) * bold, 0, 1)
-  const warm = vec3(mix(vec3(mix(vec3(0.85, 0.38, 0.17), vec3(0.5, 0.56, 0.62), dark)), vec3(mix(vec3(1, 0.8, 0.5), vec3(0.86, 0.88, 0.9), dark)), smoothstep(0.1, 0.75, face)))
-  const grain = 1 + (g.z - 0.5) * 0.3 * keep
+  const face = clamp(0.1 - tilt * 0.36 + rip * 0.21 * bold + swell * 0.2, 0, 1)
+  const warm = vec3(mix(tint(FLAT), tint(STEEP), smoothstep(0.1, 0.75, face)))
+  const grain = 1 + (g.y - 0.5) * 0.3 * keep
   // The shade: cold sky from above, warm light that comes back from the valley.
-  const dim = vec3((shade * (0.72 + 0.3 * smoothstep(0, 0.35, down) + (rip * 0.42 + swell * 0.3) * bold) + light * vec3(1, 0.7, 0.7) * (0.03 * (1 - high) * (0.4 + 0.6 * glow))) * grain)
-  const road = exp(-wide * wide * 11)
-  let color = vec3(light * warm * (lit * (0.07 + 0.72 * face) * (0.44 + 0.5 * glow + 0.5 * road) * grain) + dim * (1 - 0.6 * lit))
+  const dim = grain * (1 - 0.6 * lit)
+  let color = vec3(warm * (lit * (0.07 + 0.72 * face) * (0.44 + 0.5 * glow + 0.5 * road) * grain) + shade * ((0.72 + min(down, 0.3) + (rip * 0.42 + swell * 0.36) * bold) * dim) + light * vec3(1, 0.7, 0.7) * (0.03 * (1 - high) * (0.4 + 0.6 * glow) * dim))
   // Grains that catch the sun, below it.
   const cell = vec2(along * 400, across * 110)
-  const pick = noise(mod(floor(cell.x), 289), mod(floor(cell.y), 97))
-  const glint = step(0.982, pick) * (pick - 0.98) * 100 * smoothstep(0.5, 0.1, length(vec2(fract(cell) - 0.5)))
-  color = vec3(color + light * (glint * lit * smoothstep(0.9, 1, fine) * exp(-wide * wide * 14) * (0.5 + 0.5 * sin(time * 2 + pick * 900)) * 1.6))
+  const spot = vec2(fract(cell) - 0.5)
+  const pick = noise(floor(fract(along) * 400), floor(fract(across * 1.134) * 97))
+  const glint = step(0.982, pick) * (pick - 0.98) * 100 * sq(max(1 - 4 * dot(spot, spot), 0))
+  // And the very edge lets the light through.
+  color = vec3(color + light * (glint * lit * first * road * (0.8 + 0.8 * sin(time * 2 + pick * 900)) + (0.16 + 0.4 * glow) * exp(-below * res.y * 0.5556) * (0.35 + 0.65 * lit)))
   // At night the crests of the ripples glow a little by themselves, in slow waves.
-  color = vec3(color + tint(GLOW) * (0.045 * max(dark * 2 - 1, 0) * sq(clamp((g.x - 0.45) * 2.6, 0, 1)) * keep * (0.5 + 0.5 * sin(q * 4 - time * 0.7 + down * 9))))
-  // The very edge lets the light through.
-  color = vec3(color + light * ((0.16 + 0.4 * glow) * exp(-max(deep, 0) / (1.8 * px)) * (0.35 + 0.65 * lit)))
-  // Behind the first row light and shade come a little closer: many crests pass there, and that must not flicker.
-  const air = airOf(s.uv.x)
-  const weight = vec3(0.32, 0.55, 0.22)
-  color = vec3(color * mix(1, dot(air, weight) * 0.85 / max(dot(color, weight), 0.01), 0.1 * smoothstep(3.8, 3.2, row)))
-  const thin = s.b.z + (1 - s.b.z) * (0.1 + 0.25 * smoothstep(3.8, 2.8, row)) * glow
+  color = vec3(color + tint(SHIMMER) * (sq(clamp((g.x - 0.45) * 2.6, 0, 1)) * keep * (0.5 + 0.5 * sin(q * 3.927 - time * 0.7 + down * 9))))
   // Dust lies in the valleys between the rows, and a little of it glows along every crest.
-  color = vec3(mix(color, air, thin + (1 - thin) * (smoothstep(0, 0.13, deep) * 0.34 * smoothstep(3.8, 2.6, row) + 0.16 * exp(-max(deep, 0) * 26))))
+  const dust = min((1 - fine) * 4.9, 1)
+  const thin = haze + (1 - haze) * (0.1 + 0.25 * dust) * glow
+  color = vec3(mix(color, airAt(bright), thin + (1 - thin) * (dust * (0.05 + 0.34 * smoothstep(0, 0.13, deep)) + 0.16 * exp(-below * 26))))
   // Sand streams off the crest with the wind, lit from behind.
-  const past = (q0 - d0.y) * span / zoom()
+  const scale = 1 / zoom()
+  const past = (q0 - d0.y) * span * scale
   const from = max(past, 0)
-  const above = (s.uv.y - foot - hill) / zoom()
-  const curl = mist.sample(vec2(past * 0.7 - time * 0.22 + d0.y * 0.37, above * 1.7 + past * 0.35), 0)
-  const body = exp(-sq((above - 0.004 - from * 0.07) / (0.004 + from * 0.075))) * exp(-from * 5) * smoothstep(-0.05, 0, past) * smoothstep(0.35, 0.22, from)
-  const veil = body * smoothstep(0.2, 0.8, curl.w) * (0.4 + 0.6 * curl.y) * smoothstep(0.1, 0.6, fine) * (1 - s.b.z) * (0.45 + 1.6 * glow) * crisp()
-  return vec4(vec3(color * cover * (1 - veil * 0.7) + light * vec3(1, 0.85, 0.7) * (veil * 0.8)), max(cover, veil * 0.7))
+  const above = (s.uv.y - s.b.y - hill) * scale
+  const curl = mist.sample(vec2(past * 0.7 - time * 0.22 + d0.y * 0.375, above * 1.7 + past * 0.35), 0)
+  const body = exp(-sq((above - 0.004 - from * 0.07) / (0.004 + from * 0.075)) - from * 5) * smoothstep(-0.05, 0, past) * smoothstep(0.35, 0.22, from)
+  const veil = body * smoothstep(0.2, 0.8, curl.w) * (0.4 + 0.6 * curl.y) * clamp(fine * 1.6 - 0.2, 0, 1) * (1 - haze) * (0.45 + 1.6 * glow) * keen
+  return vec4(vec3(color * (cover * (1 - veil * 0.7)) + light * vec3(1, 0.85, 0.7) * (veil * 0.8)), max(cover, veil * 0.7))
 })
 
 // ---------------------------------------------------------------- from the ride to the window
@@ -1230,52 +1506,81 @@ const towerAt = (y: number): number => {
   return 0.1 + 0.12 * exp(-y * 7) + 0.1 * y - 0.9 * sq(max(y - 0.62, 0))
 }
 
+// How far to the right it can reach.
+const breadth = (): number => {
+  return seat() * ratio() + 0.26
+}
+
+// Where a place of the storm (0 to 1 to the right and upwards) lies in its picture, and the other way round. The storm is taller than wide,
+// so in a wide window its picture lies on its side.
+const lying = (at: vec2): vec2 => {
+  return ratio() > 1 ? at.yx : at
+}
+
 // A towering wall of dust: three faces of rolling heads, one behind the other. The sun lights its edge, deep inside it glows,
-// and thin dust runs ahead of it over the ground.
-const storm = shapes({ count: 42, instances: 1, cover: 0.53, draw: 'strip', into: stage, blend: 'over' }, v => {
-  const y = floor(v / 2) / 20
-  return { at: vec2(mod(v, 2) * min((front() + towerAt(y) + 0.2) / ratio(), 1) * 2 - 1, y * 2 - 1), a: vec4(0, 0, 0, 0), b: vec4(0, 0, 0, 0) }
-}, s => {
-  const x = s.uv.x * ratio()
-  const y = s.uv.y
-  const light = tint(SUN)
-  const shade = tint(SHADE)
-  const dark = night()
+// and thin dust runs ahead of it over the ground. It is soft: its picture is painted smaller than it is seen.
+const gale = buffer({ scale: 0.44, float: 16 }, p => {
+  const at = lying(p.uv)
+  const x = at.x * breadth()
+  const y = at.y
+  const low = tint(THIN)
+  const high = tint(THICK)
   const thin = mist.sample(vec2(x * 1.9 - time * 0.05, y * 1.9 - time * 0.02), 0)
   const ahead = x - front() - towerAt(y)
   const veil = 0.55 * exp(-max(ahead, 0) * 8) * smoothstep(0.2, 0.08, ahead) * smoothstep(0.25, 0.75, thin.w + 0.25 * exp(-y * 3)) * (0.35 + 0.65 * exp(-y * 2.5))
-  let c = vec4(vec3((light * vec3(1, 0.72, 0.5) * 0.4 + shade) * veil), veil)
+  let c = vec4(tint(VEIL) * veil, veil)
+  const open = tint(OPEN)
+  const haze = tint(HAZE)
+  const fire = tint(FIRE)
+  const coal = tint(COAL)
+  // What the three faces share. Each lies a little deeper than the one before, is drawn a little larger and drifts at its own pace.
+  const wave = y * 5 + x * 3 + time * 0.13
+  const pulse = y * 5 - x * 4 + time * 0.4
+  const depth = thin.z * 0.06 - 0.225 - ahead
+  const shine = 0.6 + 0.8 * thin.y
+  let fine = 1.5
+  let from = vec2(vec2(-0.004, -0.007) * time)
+  const next = vec2(vec2(0.31, 0.57) - vec2(0.003, 0.004) * time)
   for (let k = 0; k < 3; k++) {
-    const roll = sin(y * 5 + x * 3 + time * 0.13 + k * 2)
-    const w = wall.sample(vec2((x + roll * 0.012) * (1.5 - k * 0.25) - time * (0.004 + k * 0.003) + k * 0.31, (y - roll * 0.01) * (1.5 - k * 0.25) - time * (0.007 + k * 0.004) + k * 0.57))
-    const e = 0.075 - ahead - k * 0.085 + 0.035 * roll + (w.z - 0.6) * 0.45 + (thin.z - 0.5) * 0.06
+    const roll = sin(wave + k * 2)
+    const w = wall.sample(vec2((x + roll * 0.012) * fine + from.x, (y - roll * 0.01) * fine + from.y))
+    const e = depth - k * 0.085 + 0.035 * roll + w.z * 0.45
     const cover = smoothstep(-0.012, 0.03 + 0.015 * k, e)
     const outer = exp(-max(e, 0) * 5)
-    const rim = exp(-max(e, 0) * 26)
-    const l = w.x * (0.12 + 0.9 * outer) * (0.6 + 0.8 * thin.y)
-    const lit = vec3(light * vec3(mix(vec3(mix(vec3(0.95, 0.32, 0.18), vec3(1, 0.76, 0.52), l)), vec3(0.6, 0.62, 0.7), dark)) * (l * (1.25 + rim * 1.1)))
-    const open = vec3((shade * vec3(1.1 - 0.4 * dark, 0.8, 0.75 + 0.3 * dark) + light * vec3(0.06, 0.02, 0.02)) * (w.y * (0.4 + 0.75 * outer)))
-    const ember = sq(0.5 + 0.5 * sin(y * 5 - x * 4 + time * 0.4 + k * 2.4)) * (1 - w.y)
-    const fire = vec3(light * vec3(1, 0.4, 0.2) * (ember * 0.1) + vec3(0.5, 0.17, 0.05) * (sq(ember) * dark * 0.6))
-    const color = vec3(mix(vec3(lit + open + fire), vec3(shade + light * vec3(0.3, 0.17, 0.12)), 0.3 - k * 0.12))
+    const rim = sq(sq(outer)) * outer
+    const l = w.x * (0.12 + 0.9 * outer) * shine
+    const lit = vec3(vec3(mix(low, high, l)) * (l * (1.25 + rim * 1.1)))
+    const ember = sq(0.5 + 0.5 * sin(pulse + k * 2.4)) * (1 - w.y)
+    const color = vec3(mix(vec3(lit + open * (w.y * (0.4 + 0.75 * outer)) + fire * ember + coal * sq(ember)), haze, 0.3 - k * 0.12))
     // What lies behind stands in the shadow of this one.
-    c = vec4(vec3(mix(vec3(c.rgb * vec3(mix(vec3(1, 1, 1), vec3(0.5, 0.36, 0.46), exp(-max(-e, 0) * 18)))), color, cover)), mix(c.a, 1, cover))
+    c = vec4(vec3(mix(vec3(c.rgb * vec3(1 - vec3(0.5, 0.64, 0.54) * exp(min(e, 0) * 18))), color, cover)), mix(c.a, 1, cover))
+    fine -= 0.25
+    from = vec2(from + next)
   }
   return c
 })
 
+const storm = shapes({ count: 8, instances: 1, cover: 0.65, draw: 'strip', into: stage, blend: 'over' }, v => {
+  // Four corners on the right, a little outside of towerAt plus 0.19: farther ahead there is no dust.
+  const y = [0, 0.24, 0.75, 1]
+  const wide = [0.411, 0.337, 0.361, 0.28]
+  const at = vec2(mod(v, 2) * min((front() + wide[floor(v / 2)]!) / ratio(), 1), y[floor(v / 2)]!)
+  return { at: vec2(at * 2 - 1), a: vec4(0, 0, 0, 0), b: vec4(0, 0, 0, 0) }
+}, s => gale.sample(lying(vec2(s.uv.x * ratio() / breadth(), s.uv.y))))
+
 // Long soft bands: 0 the shadow on the sand, 1 the track of the board, 2 the sand it throws up, 3 the crown of dust where it landed,
 // 4-5 the ends of the scarf. What lies on the sand fades where the storm swallows it.
-const cloth = shapes({ count: 82, instances: 6, cover: 0.23, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const cloth = shapes({ count: 82, instances: 6, cover: 0.168, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(2, 0))
   const pose = game.at(vec2(5, 0))
   const side = mod(v, 2) * 2 - 1
-  const s = floor(v / 2) / 40
+  // The shadow and the crown of dust are plain: they need fewer pieces.
+  const s = floor(v / 2) / (i < 0.5 ? 10 : i > 2.5 && i < 3.5 ? 20 : 40)
   if (i < 0.5) {
     // Long, since the sun is low: it falls down the side that faces us, towards the left.
     const over = me.y - sand(me.x)
     const x = (side * (0.05 + s * 0.03) - s * 0.15 + 0.012) * (1 + over)
-    return { at: vec2(spotOf(x, sand(me.x + side * 0.05) - over * 0.5 - s * 0.11 + 0.004) * 2 - 1), a: vec4(side, s, exp(-over * 7), 0), b: vec4(0, 0, 0, 0) }
+    return { at: vec2(spotOf(x, sand(me.x + side * 0.05) - over * 0.5 - s * 0.11 + 0.004) * 2 - 1), a: vec4(side, s, exp(-over * 7), 0), b: vec4(0, 0, 0, 0), hide: s > 1 }
   }
   if (i < 2.5) {
     // Where the board slid: a line in the sand, and the sand that still flies above it.
@@ -1305,10 +1610,10 @@ const cloth = shapes({ count: 82, instances: 6, cover: 0.23, draw: 'strip', into
     const w = s * 2 - 1
     const x = e.w + w * (0.05 + 0.36 * (1 - exp(-e.y * 3)))
     const high = (0.03 + 0.18 * (1 - exp(-e.y * 6)) * (1 - 0.6 * w * w)) * exp(-e.y * 0.6)
-    const thick = smoothstep(0, 0.12, e.y) * exp(-e.y * 1.6) * 1.5 * smoothstep(1, 0.75, abs(w)) * (0.9 + 1.1 * abs(w))
+    const thick = smoothstep(0, 0.18, e.y) * exp(-e.y * 1.6) * 1.5 * smoothstep(1, 0.75, abs(w)) * (0.9 + 1.1 * abs(w))
     const up = side * 0.5 + 0.5
     const spot = vec2(spotOf(behind(x) + up * w * high * 0.7, sand(x) + up * high - 0.006))
-    return { at: vec2(spot * 2 - 1), a: vec4(up * high, s, good * thick * smoothstep(0.1, 0.32, spot.x * ratio() - front()), x * 1.3), b: vec4(high, 0, 0, 2), hide: good < 0.5 || e.y > 2.6 }
+    return { at: vec2(spot * 2 - 1), a: vec4(up * high, s, good * thick * smoothstep(0.1, 0.32, spot.x * ratio() - front()), x * 1.3), b: vec4(high, 0, 0, 2), hide: good < 0.5 || e.y > 2.6 || s > 1 }
   }
   // The scarf follows the way of the air behind the traveller, and slow waves run down it.
   const end = i - 4
@@ -1343,12 +1648,10 @@ const cloth = shapes({ count: 82, instances: 6, cover: 0.23, draw: 'strip', into
   if (kind < 2.5) {
     // Thrown sand flies in streaks. Thick and pale at the bottom, thin and golden at the top, where the sun shines through.
     const h = s.a.x / max(s.b.x, 0.001)
-    const curl = mist.sample(vec2(s.a.w * 2 + h * 0.35, h * 0.45 - time * 0.12 + s.a.y * 0.4), 0)
-    const jet = mist.sample(vec2(s.a.w * 0.6 + h * 0.2 - time * 0.1, h * 0.5 + s.a.w * 0.12), 0).w
+    const curl = mist.sample(vec2(s.a.w * 1.1875 + h * 0.35, h * 0.55 - time * 0.12 + s.a.y * 0.4), 0)
+    const jet = mist.sample(vec2(s.a.w * 0.4375 + h * 0.25 - time * 0.1, h * 0.6 + s.a.w * 0.078125), 0).w
     const veil = s.a.z * smoothstep(0.92, 0.15, h + (0.5 - curl.y) * 0.95 + (0.5 - jet) * 0.6) * (0.3 + 0.55 * curl.z + 0.55 * jet) * smoothstep(0, 0.12, h) * smoothstep(1, 0.7, h)
-    // Softer in a very tall window, where it would fill too much of the picture at once.
-    const strong = veil * clamp(2.6 - res.y / 675, 0.5, 1)
-    return vec4(vec3(light * vec3(mix(vec3(1, 0.88, 0.74), vec3(1, 0.68, 0.42), h)) * (0.62 + 0.4 * h + 0.42 * smoothstep(0.38, 0.66, curl.y)) + tint(SHADE) * 0.8) * strong, strong * 0.85)
+    return vec4(vec3(light * vec3(mix(vec3(1, 0.88, 0.74), vec3(1, 0.68, 0.42), h)) * (0.62 + 0.4 * h + 0.42 * smoothstep(0.38, 0.66, curl.y)) + tint(SHADE) * 0.8) * veil, veil * 0.85)
   }
   const fold = 0.5 + 0.5 * s.a.w
   const joy = game.at(vec2(1, 0)).w
@@ -1447,18 +1750,35 @@ const traveller = (from: vec2, crouch: number, fly: number, soft: number, sunny:
   return vec4(laid(c, vec4(0.45, lift / 0.016, smoothstep(soft, -soft, max(abs(lift) - 0.016, abs(from.x) - 0.56)), 0), sunny, wood))
 }
 
-// In front of it all: 0 the traveller, 1-8 birds that take off, 9-118 grains from the board,
-// 119-178 grains that fly before the storm.
-const rider = shapes({ count: 4, instances: 179, cover: 0.034, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const me = game.at(vec2(2, 0))
-  const e = game.at(vec2(3, 0))
-  const pose = game.at(vec2(5, 0))
+// A number with so many digits: how far a point lies from its lines. Every digit is one wide and one tall.
+const digit = (x: number, y: number, value: number, count: number): number => {
+  const col = floor(x)
+  if (col < 0 || col >= count || y < -0.2 || y > 1.2) {
+    return 1
+  }
+  const n = mod(floor(value / pow(10, count - 1 - col) + 0.0005), 10)
+  return sq(grit.sample(vec2((mod(n, 8) + clamp(fract(x), 0.02, 0.98)) / 8, (step(8, n) + clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99)) * 0.375), 0).w)
+}
+
+// In front of all else: first the traveller, then 0 the points, the combo, the best and the level, right of the message box,
+// 1-8 birds that take off, 9-118 grains from the board, 119-178 grains that fly before the storm.
+const hud = shapes({ count: 4, instances: 180, cover: 0.0615, draw: 'strip', into: stage, blend: 'over' }, (v, n) => {
+  const i = n - 1
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
-  if (i < 0.5) {
+  if (i < -0.5) {
     const at = bodyAt(cx * 0.66, cy * 0.62 + 0.55)
-    return { at: vec2(spotOf(at.x, at.y) * 2 - 1), a: vec4(cx * 0.66, cy * 0.62 + 0.55, 1 - pose.y, smoothstep(0.02, 0.2, e.z)), b: vec4(0.9 / (BODY * zoom() * res.y), 0, 0, 0) }
+    return { at: vec2(spotOf(at.x, at.y) * 2 - 1), a: vec4(cx * 0.66, cy * 0.62 + 0.55, 1 - game.at(vec2(5, 0)).y, smoothstep(0.02, 0.2, game.at(vec2(3, 0)).z)), b: vec4(0.9 / (BODY * zoom() * res.y), 0, 0, 3) }
   }
+  if (i < 0.5) {
+    const from = composer.z > 0.1 ? composer.z : 0.8
+    const tall = min(0.05, (1 - from) * ratio() * 0.24)
+    const hx = cx * 2.5
+    const hy = cy * 1.6 + 0.4
+    return { at: vec2(((from + 1) * 0.5 + hx * tall / ratio()) * 2 - 1, (max((composer.y + composer.w) * 0.5, 0.075) + hy * tall) * 2 - 1), a: vec4(hx, hy, 0.9 / (tall * size.y), 0), b: vec4(0, 0, 0, 0) }
+  }
+  const me = game.at(vec2(2, 0))
+  const e = game.at(vec2(3, 0))
   const r1 = noise(i, 3)
   const r2 = noise(i, 5)
   const r3 = noise(i, 8)
@@ -1476,10 +1796,12 @@ const rider = shapes({ count: 4, instances: 179, cover: 0.034, draw: 'strip', in
     const slot = floor((i - 9) / 2)
     const from = game.at(vec2(slot, 1))
     const born = game.at(vec2(slot, 2))
-    const q1 = noise(born.x * 60, i)
-    const q2 = noise(born.x * 60 + 9, i)
+    // Only a part of a second counts here: after hours the clock is too large a number for noise.
+    const seed = fract(born.x) * 60
+    const q1 = noise(seed, i)
+    const q2 = noise(seed + 9, i)
     const age = time - born.x
-    const last = 0.3 + 0.4 * noise(born.x * 60 + 4, i)
+    const last = 0.3 + 0.4 * noise(seed + 4, i)
     const vx = born.y * (0.75 + 0.35 * q2) - me.z
     const vy = 0.1 + 0.55 * q1 * (0.4 + from.w * 0.6)
     const x = behind(from.x) + (vx + me.z - born.y * 0.1) * age * 0.3 - 0.02
@@ -1499,98 +1821,25 @@ const rider = shapes({ count: 4, instances: 179, cover: 0.034, draw: 'strip', in
   return { at: vec2((at.x + cx * (0.006 + 0.01 * r2) / ratio()) * 2 - 1, (at.y + cy * 0.0012 + cx * 0.0012 * cos(u * 9 + i)) * 2 - 1), a: vec4(cx, cy, show * 0.5, 0), b: vec4(0, 0, 0, 2), hide: show < 0.02 }
 }, s => {
   const kind = s.b.w
-  const light = tint(SUN)
-  const x = s.a.x
-  const y = s.a.y
-  if (kind < 0.5) {
+  if (kind > 2.5) {
     const lean = game.at(vec2(5, 0)).x
     const c = traveller(s.a.xy, s.a.z, s.a.w, s.b.x, vec2(cos(lean) * 0.86 + sin(lean) * 0.5, cos(lean) * 0.5 - sin(lean) * 0.86))
     return vec4(c.rgb * c.a, c.a)
   }
-  if (kind < 1.5) {
+  const light = tint(SUN)
+  const x = s.a.x
+  const y = s.a.y
+  if (kind > 1.5) {
+    const grain = (1 - x * x) * (1 - y * y) * s.a.z
+    return vec4(light * vec3(1, 0.88, 0.75) * grain, grain * 0.4)
+  }
+  if (kind > 0.5) {
     const solid = bird(x, y, s.a.z, s.b.y, 1 / s.a.w) * s.b.x
     return vec4((tint(SHADE) * 0.4 + light * (0.16 * smoothstep(0, 0.5, y - x * 0.2))) * solid, solid)
   }
-  const grain = (1 - x * x) * (1 - y * y) * s.a.z
-  return vec4(light * vec3(1, 0.88, 0.75) * grain, grain * 0.4)
-})
-
-const stroke = (x: number, y: number, ax: number, ay: number, bx: number, by: number): number => {
-  const ux = bx - ax
-  const uy = by - ay
-  const t = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy), 0, 1)
-  return length(vec2(x - ax - ux * t, y - ay - uy * t))
-}
-
-// Part of a ring, from one angle to another, in turns.
-const arc = (x: number, y: number, r: number, from: number, to: number): number => {
-  const a = mod(atan(y, x) / TAU - from, 1)
-  if (a <= to - from) {
-    return abs(length(vec2(x, y)) - r)
-  }
-  return min(length(vec2(x - r * cos(from * TAU), y - r * sin(from * TAU))), length(vec2(x - r * cos(to * TAU), y - r * sin(to * TAU))))
-}
-
-const glyph = (n: number, x: number, y: number): number => {
-  if (n < 0.5) {
-    return abs(length(vec2(x, max(abs(y) - 0.2, 0))) - 0.28)
-  }
-  if (n < 1.5) {
-    return min(stroke(x, y, 0.06, -0.48, 0.06, 0.48), stroke(x, y, 0.06, 0.48, -0.16, 0.32))
-  }
-  if (n < 2.5) {
-    return min(arc(x, y - 0.21, 0.27, -0.11, 0.46), min(stroke(x, y, 0.21, 0.04, -0.27, -0.48), stroke(x, y, -0.27, -0.48, 0.28, -0.48)))
-  }
-  if (n < 3.5) {
-    return min(arc(x, y - 0.24, 0.24, -0.25, 0.42), arc(x, y + 0.22, 0.26, -0.42, 0.25))
-  }
-  if (n < 4.5) {
-    return min(stroke(x, y, 0.1, 0.48, -0.3, -0.2), min(stroke(x, y, -0.3, -0.2, 0.32, -0.2), stroke(x, y, 0.14, 0.1, 0.14, -0.48)))
-  }
-  if (n < 5.5) {
-    return min(arc(x, y + 0.19, 0.29, -0.4, 0.34), min(stroke(x, y, -0.17, 0.48, 0.24, 0.48), stroke(x, y, -0.17, 0.48, -0.2, 0.04)))
-  }
-  if (n < 6.5) {
-    return min(abs(length(vec2(x, y + 0.2)) - 0.28), stroke(x, y, -0.25, -0.08, 0.1, 0.48))
-  }
-  if (n < 7.5) {
-    return min(stroke(x, y, -0.28, 0.48, 0.28, 0.48), stroke(x, y, 0.28, 0.48, -0.1, -0.48))
-  }
-  if (n < 8.5) {
-    return min(abs(length(vec2(x, y - 0.26)) - 0.22), abs(length(vec2(x, y + 0.22)) - 0.26))
-  }
-  return min(abs(length(vec2(x, y - 0.2)) - 0.28), stroke(x, y, 0.25, 0.08, -0.1, -0.48))
-}
-
-// Ten digits, as distances to their lines.
-const font = buffer({ size: [640, 96], once: true }, p => {
-  const n = floor(p.uv.x * 10)
-  return vec4(glyph(n, (fract(p.uv.x * 10) - 0.5) * 1.05, (p.uv.y - 0.5) * 1.4), 0, 0, 1)
-})
-
-// A number with so many digits: how far a point lies from its lines. Every digit is one wide and one tall.
-const digit = (x: number, y: number, value: number, count: number): number => {
-  const col = floor(x)
-  if (col < 0 || col >= count || y < -0.2 || y > 1.2) {
-    return 1
-  }
-  const n = mod(floor(value / pow(10, count - 1 - col) + 0.0005), 10)
-  return font.sample(vec2((n + clamp(fract(x), 0.02, 0.98)) / 10, clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99))).x
-}
-
-// Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const from = composer.z > 0.1 ? composer.z : 0.8
-  const tall = min(0.05, (1 - from) * ratio() * 0.24)
-  const hx = (mod(v, 2) * 2 - 1) * 2.5
-  const hy = floor(v / 2) * 3.2 - 1.2
-  return { at: vec2(((from + 1) * 0.5 + hx * tall / ratio()) * 2 - 1, (max((composer.y + composer.w) * 0.5, 0.075) + hy * tall) * 2 - 1), a: vec4(hx, hy, 0.9 / (tall * size.y), 0) }
-}, s => {
   const now = game.at(vec2(0, 0))
-  const x = s.a.x
-  const y = s.a.y
   const soft = s.a.z
-  const cool = cold()
+  const cool = tint(GLOW)
   const big = digit(x / 0.74 + 2, y, now.x, 4)
   const small = digit((x + 1.42) / 0.33, (y + 0.78) / 0.46, now.w, 4) * 0.46
   const level = digit((x - 0.86) / 0.33, (y + 0.78) / 0.46, min(1 + floor(now.x / 50), 99), 2) * 0.46
@@ -1608,13 +1857,28 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
 
 // ---------------------------------------------------------------- the picture
 
+// The picture at a quarter of its sharpness, as the light that spreads: bright things in full, a hundredth of the rest,
+// so that the picture itself can be worked out again. w: what stands before the sky.
 const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
   const o = vec2(0.25 / res)
-  const sum = vec3((stage.sample(vec2(p.uv - o)).rgb + stage.sample(vec2(p.uv + o)).rgb + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).rgb + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).rgb) * 0.25)
-  return vec4(vec3(sum * smoothstep(0.55, 1.7, max(sum.x, max(sum.y, sum.z)))), 1)
+  const sum = vec4((stage.sample(vec2(p.uv - o)) + stage.sample(vec2(p.uv + o)) + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)) + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y))) * 0.25)
+  const top = max(sum.r, max(sum.g, sum.b))
+  return vec4(vec3(sum.rgb * min(1, 0.01 + 1.5 * sq(max(top - 0.55, 0)) / max(top, 0.0001))), sum.a)
 })
 
-// Light spreads: ever wider and fainter.
+// The way back.
+const plain = (c: vec3): vec3 => {
+  const y = max(c.r, max(c.g, max(c.b, 0.000001)))
+  return vec3(c * (y > 1.567 ? 1 : y < 0.0055 ? 100 : (0.5467 + sqrt(0.0001 + 6 * (y - 0.0055)) / 3) / y))
+}
+
+// Darker under the message box, with round corners.
+const boxed = (uv: vec2): number => {
+  const q = vec2(max(abs(uv - (composer.xy + composer.zw) * 0.5) * size - (composer.zw - composer.xy) * 0.5 * size + 18, vec2(0, 0)))
+  return 1 - 0.6 * clamp((361 - dot(q, q)) / 72, 0, 1)
+}
+
+// Light spreads: ever wider and fainter. After a loss the edges turn red. w: how much of the light the window lets through here.
 const bloom = buffer({ scale: 0.25, float: 16 }, p => {
   let sum = vec3(0, 0, 0)
   for (let k = 0; k < 6; k++) {
@@ -1622,57 +1886,55 @@ const bloom = buffer({ scale: 0.25, float: 16 }, p => {
     const o = vec2(w / ratio(), w)
     sum = vec3(sum + (spark.sample(vec2(p.uv + o), k).rgb + spark.sample(vec2(p.uv - o), k).rgb + spark.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), k).rgb + spark.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), k).rgb) / (1.35 + k * 0.35))
   }
-  return vec4(sum * 0.07, 1)
+  const rim = length(vec2((p.uv - 0.5) * vec2(1, 0.8)))
+  const hurt = game.at(vec2(1, 0)).y * 0.25 * smoothstep(0.3, 0.8, rim * 1.2)
+  const side = 1 - smoothstep(430, 170, p.uv.x * size.x) * step(900, size.x) * 0.66
+  return vec4(vec3(sum * 0.07 + vec3(hurt, hurt * 0.03, hurt * 0.03)), side * (1.12 - rim * rim * 0.9))
 })
 
-// Darker where words have no box of their own: the sidebar and the message box.
-const quiet = (uv: vec2): number => {
-  const side = smoothstep(430, 170, uv.x * size.x) * step(900, size.x) * 0.66
-  const q = vec2(abs(uv - (composer.xy + composer.zw) * 0.5) * size - (composer.zw - composer.xy) * 0.5 * size + 18)
-  const boxed = step(0.1, composer.z) * smoothstep(1, -1, length(max(q, vec2(0, 0))) + min(max(q.x, q.y), 0) - 18) * 0.6
-  return 1 - max(side, boxed)
-}
-
-// The finished picture, as light.
-const film = (uv: vec2): vec3 => {
-  const rim = length(vec2((uv - 0.5) * vec2(1, 0.8)))
-  const hurt = game.at(vec2(1, 0)).y * 0.25 * smoothstep(0.3, 0.8, rim * 1.2)
-  const color = vec3((stage.sample(uv).rgb + bloom.sample(uv).rgb + vec3(hurt, hurt * 0.03, hurt * 0.03)) * (quiet(uv) * (1.12 - rim * rim * 0.9)))
+// The finished picture: soft light over it, then as a film would take it.
+const film = (c: vec3, soft: vec4): vec3 => {
+  const color = vec3((c + soft.rgb) * soft.a)
   return vec3(clamp(color * (color * 2.51 + 0.03) / (color * (color * 2.43 + 0.59) + 0.14), 0, 1))
 }
 
 // ---------------------------------------------------------------- the guard against flashing
 
-// How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
-// three half seconds (one digit each), z whether that is too often.
-const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
-  const old = guard.at(p.cell)
-  const v = dot(film(p.uv), vec3(0.32, 0.55, 0.22))
-  const way = old.y < 0 ? -1 : 1
-  const swings = abs(old.x - v) > 0.1 && (old.x - v) * way > 0
-  const beat = fract(time * 2)
-  const kept = floor(max(abs(old.y) - 0.5, 0))
-  const whole = beat < dt * 2 ? mod(kept, 100) * 10 : kept
-  const next = swings && mod(whole, 10) < 8.5 ? whole + 1 : whole
-  const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.5, 6.5, count), 1)
+// The usual light of every point, as in a long exposure. w: how bright it is now.
+const calm: Buffer = buffer({ scale: 0.25, float: 16 }, p => {
+  const now = film(plain(spark.sample(p.uv, 0).rgb), bloom.sample(p.uv))
+  return vec4(vec3(mix(calm.sample(p.uv).rgb, now, 1 - exp(-dt * 2))), dot(now, vec3(0.32, 0.55, 0.22)))
 })
 
-// Only where a large patch flashes too often, its brightest light is held back for a moment. The picture stays sharp and the dark parts do not change.
-const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
-  const old = calm.sample(p.uv).x
-  const o = vec2(48 / size)
-  const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const want = smoothstep(0.07, 0.16, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
-  return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 18 : 1.1))), 0, 0, 1)
+// How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
+// three half seconds (one digit each, and a thousand in the odd ones), z whether that is too often. Where a large
+// patch does, w says how firmly the picture is held.
+const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
+  const old = guard.at(p.cell)
+  const v = calm.sample(p.uv).w
+  const way = old.y < 0 ? -1 : 1
+  const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
+  const beat = fract(time * 2)
+  const odd = mod(floor(time * 2), 2)
+  const kept = floor(max(abs(old.y) - 0.5, 0))
+  const all = abs(step(999.5, kept) - odd) > 0.5 ? mod(kept, 100) * 10 : mod(kept, 1000)
+  const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
+  const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
+  const far = vec2(48 / size)
+  const here = (guard.sample(vec2(p.uv.x - far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x - far.x, p.uv.y + far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y + far.y), 3).z) * 0.25
+  const want = smoothstep(0.15, 0.25, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.15, here)
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(6, 7, count), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))))
 })
 
 export default shader({
   fps: 60,
-  passes: [dunes, game, font, mist, wall, grit, clouds, ruins, rocks, rays, heaven, stage, far, life, land, storm, cloth, rider, hud, spark, bloom, guard, calm, picture(p => {
-    const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 11 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+  passes: [game, mist, wall, grit, clouds, ruins, giants, rocks, rays, heaven, stage, horizon, far, life, land, gale, storm, cloth, hud, spark, bloom, calm, guard, picture(p => {
+    const light = film(stage.sample(p.uv).rgb, vec4(bloom.sample(p.uv) * vec4(1, 1, 1, boxed(p.uv))))
+    // Where a large patch flashes too often, every point keeps near its usual light for a moment. What stands still does not change.
+    const usual = calm.sample(p.uv).rgb
+    const far = vec3(abs(light - usual) * vec3(25, 50, 18.18) * guard.sample(p.uv).w)
+    const c = vec3(pow(vec3(mix(usual, light, 1 / max(1, max(far.x, max(far.y, far.z))))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
-    return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
+    return vec4(vec3(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008), 1)
   })],
 })

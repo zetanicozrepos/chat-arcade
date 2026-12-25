@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.0.0
+
+All ten games are now rebuilt from scratch, and everything was tried again at full screen.
+
+- **Tower** is rebuilt from scratch: a palace that grows out of a sea of clouds, one floor at a time, among floating islands, balloons and an airship. A perfect floor sends out a ring of gold and makes flowers bloom. As you climb, sunset turns into dusk, northern lights, a moon and the edge of the planet.
+- **Swarm** is rebuilt from scratch: you hold out in front of a ringed giant, a moon broken open to its molten core, a ring station, a spiral galaxy and a red sun behind the wreck of a battleship: a new place every 50 points. A flock of little lights parts around your ship, and the sheet of light bends wherever something hits it.
+- The other eight games are repaired for large windows. What moves fast no longer leaves ghosts, smoke or melted edges. Hits count at the moment things touch, and every game plays far better by itself while you work.
+  - **Horizon**: mines are dark plates with glowing seams, rings never bunch up, and near things stand in front of far ones. Each palette stays for at least ten seconds.
+  - **Rain**: a cleaner car, calmer reflections, and traffic that stays solid while you pass it.
+  - **Orbit**: sharper worlds, moons in the right order, and a view that keeps up with quick players.
+  - **Dunes**: the sand no longer flickers or jumps, and the storm takes no points from a mouse that rests.
+  - **Slash**: a full, steady blade, gems that are cut where you see them, clean edges, and a first diamond after about fifteen seconds.
+  - **Crystals**: marbles touch exactly what they hit, the paddle helps you aim when nothing breaks for a while, and moonlight floods the nave when a wall is cleared.
+  - **Serpent**: the dragon swims round a resting mouse instead of curling up, stays in the window, and has a finer mane and fins.
+  - **Vortex**: the gray smudges around the ship and the gates are gone, the ship and the steel around it are sharp, and a hit throws a short star of sparks.
+- The games are sharp again and still show all of their parts, now also on half a screen and on an upright screen.
+- Your own picture is drawn about twice as fast and looks much more like the original, and the app stays free while it works. Very bright pictures are dimmed enough for white words. A picture you chose before is drawn again once.
+- A wrong path no longer takes away the picture you had.
+- Each session keeps its own game and background, after `/clear` too, whatever other sessions pick. Sessions opened together get different games.
+- New: light graphics. `/arcade lite` plays every game on computers without a fast graphics card, where there was only a still picture before. That picture now says so itself.
+- New: `/arcade panels 3` sets how solid the replies are, and `/arcade photo off` forgets your picture.
+- New: Claude can also change the volumes, pause the game and switch the language. Just ask.
+- A chat that is already open takes over the color, the picture and the language you pick in another one, at its next change. A change of language no longer starts the game over.
+- `/arcade` answers in Italian too, and says what went wrong when it can't do something. In a terminal it says that the games show in the desktop app.
+- Pictures on another computer are refused. A session in a terminal, where nothing is drawn, no longer takes a game or reads a picture.
+- Pause stops the music too, and shows a sharper still picture of each game. Tower and Swarm have theirs now, not the aurora.
+
 ## 1.8.2
 
 - Every game shows all of its parts. The app hides a part of a picture when it fills more of the window than the game has announced, and nine of the ten games announced too little. So the app hid, always or for moments, the cars of **Rain**, the body of the dragon in **Serpent**, the dunes in **Dunes**, planets and rings in **Orbit**, the tunnel in **Vortex** and lights and other things in **Horizon**, **Slash**, **Swarm** and **Crystals**.

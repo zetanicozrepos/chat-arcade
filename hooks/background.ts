@@ -7,12 +7,12 @@ import { SCENE } from './scene'
 export const BACKGROUNDS = [
   { id: 'glass', en: 'Glass', it: 'Vetro', enHint: 'your desktop picture through frosted glass', itHint: 'il tuo sfondo del desktop dietro un vetro satinato' },
   { id: 'aurora', en: 'Aurora', it: 'Aurora', enHint: 'slow lights and glass discs', itHint: 'luci lente e dischi di vetro' },
-  { id: 'night', en: 'Night', it: 'Notte', enHint: 'deep blue mist', itHint: 'nebbia blu profonda' },
+  { id: 'night', en: 'Night', it: 'Notte', enHint: 'deep blue mist', itHint: 'nebbia blu intenso' },
   { id: 'ocean', en: 'Ocean', it: 'Oceano', enHint: 'teal and green mist', itHint: 'nebbia verde acqua' },
   { id: 'sunset', en: 'Sunset', it: 'Tramonto', enHint: 'warm orange and pink mist', itHint: 'nebbia arancio e rosa' },
   { id: 'forest', en: 'Forest', it: 'Foresta', enHint: 'moss green mist', itHint: 'nebbia verde muschio' },
-  { id: 'color', en: 'My color', it: 'Il mio colore', enHint: 'any color you type', itHint: 'il colore che scrivi tu' },
-  { id: 'photo', en: 'My photo', it: 'La mia foto', enHint: 'your own picture, from this computer', itHint: 'una tua immagine, presa dal computer' },
+  { id: 'color', en: 'My color', it: 'Il mio colore', enHint: 'any color you like, such as #1b2a5e', itHint: 'il colore che vuoi, come #1b2a5e' },
+  { id: 'photo', en: 'My picture', it: 'La mia foto', enHint: 'your own picture, from this computer', itHint: 'una tua foto, presa dal computer' },
 ] as const
 
 export type BackgroundId = (typeof BACKGROUNDS)[number]['id'] | 'games'
@@ -96,7 +96,7 @@ $p=(Get-ItemProperty 'HKCU:\\Control Panel\\Desktop').WallPaper
 if(-not $p -or -not (Test-Path -LiteralPath $p)){$p=Join-Path $env:APPDATA 'Microsoft\\Windows\\Themes\\TranscodedWallpaper'}
 }
 $i=[Drawing.Image]::FromFile($p)
-foreach($n in $i.PropertyIdList){if($n -eq 274){$o=$i.GetPropertyItem(274).Value[0];$r=@{3='Rotate180FlipNone';6='Rotate90FlipNone';8='Rotate270FlipNone'}[[int]$o];if($r){$i.RotateFlip($r)}}}
+foreach($n in $i.PropertyIdList){if($n -eq 274){$o=$i.GetPropertyItem(274).Value[0];$r=@{2='RotateNoneFlipX';3='Rotate180FlipNone';4='Rotate180FlipX';5='Rotate90FlipX';6='Rotate90FlipNone';7='Rotate270FlipX';8='Rotate270FlipNone'}[[int]$o];if($r){$i.RotateFlip($r)}}}
 $b=New-Object Drawing.Bitmap ${wide},${tall},([Drawing.Imaging.PixelFormat]::Format32bppRgb)
 $g=[Drawing.Graphics]::FromImage($b)
 $g.InterpolationMode='HighQualityBicubic'
@@ -130,9 +130,14 @@ async function shrink($: EngineInterface, path: string, wide: number, tall: numb
 }
 
 // The desktop picture behind frosted glass, or the person's own picture drawn sharp.
-export async function readPicture($: EngineInterface, id: 'glass' | 'photo', path: string): Promise<string | undefined> {
+// `goOn` is asked now and then while a photo is drawn: whether it is still wanted.
+export async function readPicture($: EngineInterface, id: 'glass' | 'photo', path: string, goOn: () => Promise<boolean>): Promise<string | undefined> {
   const points = await (id === 'glass' ? shrink($, '', WIDE, TALL) : shrink($, path, PHOTO_WIDE, PHOTO_TALL))
-  return points === undefined ? undefined : id === 'glass' ? frosted(points) : drawing(points, LONGEST)
+  try {
+    return points === undefined ? undefined : id === 'glass' ? frosted(points) : await drawing(points, LONGEST, goOn)
+  } catch {
+    return undefined
+  }
 }
 
 export type Look = { background: BackgroundId; color: string; glass?: string; photo?: string }

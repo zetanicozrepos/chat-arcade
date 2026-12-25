@@ -1,4 +1,4 @@
-import { type Buffer, abs, atan, buffer, clamp, composer, cos, dot, dt, exp, floor, fract, fwidth, length, max, min, mix, mod, normalize, picture, pointers, pow, res, shader, shapes, sign, sin, size, smoothstep, sqrt, step, time, vec2, vec3, vec4 } from 'claude-code/shader'
+import { type Buffer, abs, atan, buffer, clamp, composer, cos, dot, dt, exp, first, floor, fract, fresh, fwidth, length, max, min, mix, mod, normalize, picture, pointers, pow, res, shader, shapes, sign, sin, size, smoothstep, sqrt, step, time, vec2, vec3, vec4 } from 'claude-code/shader'
 
 // Crystals: three marbles of light, one bar of glass and a wall of cut glass, in a cathedral at night.
 const TAU = 6.2831853
@@ -15,8 +15,12 @@ const RIM = 2.7
 const SLANT = 0.45
 const TOP = 0.95
 
-// How long a block of glass is, for one half of its height.
+// How long a block of glass is, for one half of its height; and half the gap between two blocks, in window heights.
 const LONG = 1.95
+const GAP = 0.0024
+
+// How much each colour counts in a flash.
+const GLARE = vec3(0.32, 0.55, 0.22)
 
 const ratio = (): number => {
   return size.x / size.y
@@ -39,6 +43,14 @@ const lens = (): number => {
 const look = (uv: vec2): vec2 => {
   const c = eyeAt()
   return vec2((uv.x - c.x) * ratio() / lens(), (uv.y - c.y) / lens())
+}
+
+// Eighteen candles: thirteen on the steps, five on tall stands along the piers. The foot of each flame.
+const flameAt = (n: number): vec3 => {
+  if (n > 12.5) {
+    return vec3(-3.3, 1.18, END - (n - 12) * BAY)
+  }
+  return vec3((n - 6) * 0.41, 0.4 + 0.15 * noise(n, 5) + 0.1 * mod(n, 2), END - 1 + 0.3 * mod(n, 2))
 }
 
 // How hard it has become: 0 at the start, towards 1 as the score grows.
@@ -128,21 +140,38 @@ const fold = (x: number): number => {
 }
 
 // Row 0: 0 points, combo, -, best. 1 light, hurt, the next light, joy. 2 bricks left, number of the wall, how long it has been empty, and the joy about it.
-//        3 the bar: place, speed, restlessness, 1 + its way since it last turned. 4 its last hit: where, how long ago; and its haste, in its own lengths. 5 a brick the demo aims at.
-//        6-8 and 10 the four lights. 9 how many bricks broke, and how many just now.
-// Row 1: three orbs: place xy, speed zw; from 8 on, the last sixteen breaks: number, where it was hit, how long ago. Row 2: what last happened to each: where, how long ago, what.
+//        3 the bar: place, speed, restlessness, 1 + its way since it last turned. 4 its last hit: where, how long ago; and its haste, in its own lengths.
+//        5 a brick to aim at, and how many catches there were.
+//        6-8 and 10 the four lights. 9 how many bricks broke, how many just now, and for how long none has.
+// Row 1: three orbs: place xy, speed zw; from 8 on, the last sixteen breaks: number, where it was hit, how long ago; from 24 on, the candles. Row 2: what last happened to each: where, how long ago, what.
 // Events: 1 brick (and 8 times its number), 2 bar, 3 lost, 4 wall.
-// Rows 3-8: the bricks, 12 across: 1 whole or 0 gone, and since when.
-// Rows 9-11: where each orb has been.
-const solid = (x: number, y: number): number => {
-  const c = cellOf()
-  const col = floor((x - field().x) / c.x + 6)
-  const row = floor((TOP - y) / c.y)
-  if (col < 0 || col > 11 || row < 0 || row > 5) {
-    return -1
-  }
+// Rows 3-8: the bricks, 12 across: 1 whole or 0 gone, and since when. Beside them, 12 and 24 further on, what is special about each: see blockOf.
+// Rows 9-11: where each orb has been: place xy, 0 where it jumped, how big it was.
+const whole = (col: number, row: number): boolean => {
   const b = game.at(vec2(col, 3 + row))
-  return b.x > 0.5 && b.y > 0.45 ? row * 12 + col : -1
+  return col > -1 && col < 12 && row > -1 && row < 6 && b.x > 0.5 && b.y > 0.45
+}
+
+// The brick that a marble at (x, y) runs into: its number, or -1, the way out of it, and how deep it is in.
+const touched = (x: number, y: number, vx: number, vy: number): vec4 => {
+  const c = cellOf()
+  const big = orbSize()
+  let near = big
+  let found = vec4(-1, 0, 0, 0)
+  // A marble is smaller than a brick, so it meets four of them at most.
+  for (let k = 0; k < 4; k++) {
+    const col = floor((x + (mod(k, 2) * 2 - 1) * big - field().x) / c.x + 6)
+    const row = floor((TOP - y - (floor(k / 2) * 2 - 1) * big) / c.y)
+    const seat = seatOf(col, row)
+    const ox = x - clamp(x, seat.x - c.x * 0.5 + GAP, seat.x + c.x * 0.5 - GAP)
+    const oy = y - clamp(y, seat.y - c.y * 0.5 + GAP, seat.y + c.y * 0.5 - GAP)
+    const far = length(vec2(ox, oy))
+    if (whole(col, row) && far < near && (ox * vx + oy * vy < 0 || far < 0.0001)) {
+      near = far
+      found = far < 0.0001 ? vec4(row * 12 + col, 0, -sign(vy), abs(vy) * dt) : vec4(row * 12 + col, ox / far, oy / far, big - far)
+    }
+  }
+  return found
 }
 
 const orbOf = (i: number, row: number): vec4 => {
@@ -185,36 +214,41 @@ const orbOf = (i: number, row: number): vec4 => {
     kind = 4
     spot = vec2(x, 1)
   }
-  if (vy < 0 && y - big < base + 0.012 && y > base - 0.03 && abs(x - bar.x) < barSize() + big * 0.6) {
+  const top = base + 0.012 + big
+  if (vy < 0 && y < top && y > base - 0.03 && abs(x - bar.x) < barSize() + big * 0.95) {
+    // It stands on the bar for a moment. One that is caught late, from the side, comes up quickly.
+    y = min(y + 0.03, top)
     vy = -vy
     vx = (x - bar.x) * 5.5 + bar.y * 0.12
-    // The last bricks of a wall are hard to find: the bar helps a little.
+    // Two that are caught at the same spot, one after the other, part.
+    for (let n = 0; n < 3; n++) {
+      const q = game.at(vec2(n, 1))
+      if (abs(n - i) > 0.5 && q.w > 0 && q.y < y + 0.3 && abs(q.x - q.z / q.w * (q.y - y) - x) < 3 * big && abs(q.z - vx) < 0.3) {
+        vx = q.z + (vx < q.z ? -0.3 : 0.3)
+      }
+    }
+    // The last bricks of a wall are hard to find: the bar helps a little, and more when nothing has broken for a while.
+    // With no wall there, it sends every marble another way.
     const aim = game.at(vec2(5, 0))
-    vx = mix(vx, (aim.x - x) / max(aim.y - base, 0.1) * abs(vy), 0.8 * smoothstep(12, 4, game.at(vec2(2, 0)).x))
+    const left = game.at(vec2(2, 0)).x
+    const luck = left < 0.5 ? 0.7 : max(0.8 * smoothstep(12, 4, left), smoothstep(3, 8, game.at(vec2(9, 0)).z))
+    // One that is too far away to be hit at once: first over to its side.
+    const lead = (aim.x - x) / max(aim.y - base, 0.1)
+    vx = mix(vx, lead * (abs(lead) > 1.9 ? 0.35 : 1) * abs(vy), luck)
     kind = 2
     spot = vec2(x, base)
   }
-  // The rim of the marble touches a brick from below or above, from the side, or at a corner.
-  const sx = sign(vx) * big * 0.85
-  const sy = sign(vy) * big * 0.85
-  const up = solid(me.x, y + sy)
-  const side = solid(x + sx, me.y)
-  const edge = solid(x + sx * 0.7, y + sy * 0.7)
-  const found = up > -0.5 ? up : side > -0.5 ? side : edge
-  // The brick it has just broken is still there for one more step.
-  const hit = last.z < 0.05 && abs(last.w - 1 - 8 * found) < 0.5 ? -1 : found
-  if (hit > -0.5) {
-    spot = up > -0.5 ? vec2(me.x, y + sy) : side > -0.5 ? vec2(x + sx, me.y) : vec2(x + sx * 0.7, y + sy * 0.7)
-    kind = 1 + 8 * hit
-    if (up < -0.5 && side > -0.5) {
-      vx = -vx
-    } else {
-      vy = -vy
-    }
-    x = me.x
-    y = me.y
+  const hit = touched(x, y, vx, vy)
+  if (hit.x > -0.5) {
+    const into = vx * hit.y + vy * hit.z
+    vx -= 2 * into * hit.y
+    vy -= 2 * into * hit.z
+    x += hit.w * hit.y
+    y += hit.w * hit.z
+    kind = 1 + 8 * hit.x
+    spot = vec2(x - hit.y * big, y - hit.z * big)
   }
-  if (vy < 0 && (me.w > 0 || hit > -0.5)) {
+  if (vy < 0 && (me.w > 0 || hit.x > -0.5)) {
     // On its way down. Marbles that would land at the same time do not land too far apart: the bar cannot be everywhere.
     // A player gets most of this help at the start, less and less as the score grows.
     let help = 0.95
@@ -242,7 +276,11 @@ const orbOf = (i: number, row: number): vec4 => {
   if (row > 1.5) {
     return kind > 0.5 ? vec4(spot, 0, kind) : vec4(last.xy, min(last.z + max(dt, 0.001), 9), last.w)
   }
-  const way = normalize(vec2(vx, sign(vy) * max(abs(vy), abs(vx) * 0.45 + 0.05)))
+  // Never quite level, and never quite upright: it does not fall back into the track it came up on. Where it rattles
+  // between the bricks it leans more.
+  const least = last.z < 0.35 && kind > 0.5 && abs(kind - 2.5) > 1 ? 0.35 : 0.12
+  const lean = (vx < 0 ? -1 : 1) * max(abs(vx), abs(vy) * least)
+  const way = normalize(vec2(lean, (vy < 0 ? -1 : 1) * max(abs(vy), abs(lean) * 0.45 + 0.05)))
   return vec4(x, y, way.x * speed, way.y * speed)
 }
 
@@ -269,6 +307,7 @@ const brickOf = (col: number, row: number): vec4 => {
   const wall = game.at(vec2(2, 0))
   const c = cellOf()
   const seat = seatOf(col, row)
+  const big = orbSize()
   if (wall.y < 0.5 || wall.z > 1.3) {
     // A new wall grows out of its middle.
     const gone = openAt(col, row, wall.y + 1)
@@ -276,19 +315,28 @@ const brickOf = (col: number, row: number): vec4 => {
     return vec4(1 - gone, gone > 0.5 ? 9 : -late * step(0.5, wall.y), 0, 0)
   }
   let near = 0
+  let soon = 0
   for (let k = 0; k < 3; k++) {
     const h = game.at(vec2(k, 2))
     const q = game.at(vec2(k, 1))
     if (me.x > 0.5 && h.z <= 0 && abs(h.w - 1 - 8 * (row * 12 + col)) < 0.5) {
       return vec4(0, 0, 0, 0)
     }
-    near = max(near, step(abs(q.x - seat.x), c.x * 0.5 + 0.03) * step(abs(q.y - seat.y), c.y * 0.5 + 0.03))
+    // How far beside the way of this marble it is: up through the wall to the ceiling, and down again.
+    const up = q.w > 0 ? 1 : 0
+    const foot = TOP - 6 * c.y - big
+    const out = fold(q.x + q.z * (mix(q.y, 2 - 2 * big - q.y, up) - foot) / max(abs(q.w), 0.01))
+    const beside = abs(seat.x - (q.x + out) * 0.5) - abs(q.x - out) * 0.5 - c.x * 0.5 - big
+    const ahead = step(seat.y - c.y * 0.5 - big, mix(q.y, 1, up))
+    near = max(near, ahead * step(foot, q.y) * step(beside, 0))
+    soon = max(soon, ahead * step(foot - 0.4 * max(q.w, 0), q.y) * step(beside, c.x))
   }
-  // It waits while an orb is in its place.
-  return vec4(me.x, min(me.y + dt * (1 - near * step(me.y, 0.45) * me.x), 9), 0, 0)
+  // It waits as a seed while a marble is about, and stops growing while one is in its way: none is caught in a new wall.
+  const wait = me.x > 0.5 && (near > 0.5 && me.y < 0.45 || soon > 0.5 && me.y < 0.051)
+  return vec4(me.x, min(me.y + dt, wait ? max(me.y, 0.05) : 9), 0, 0)
 }
 
-// The bar goes where the mouse is. With no mouse it goes where the next orb will come down, leans towards the one after it, or aims at a brick.
+// The bar goes where the mouse is. With no mouse it goes where the next orb will come down, leans towards the one after it, and aims at a brick.
 const barOf = (old: vec4): vec4 => {
   const f = field()
   let soon = 9
@@ -312,17 +360,21 @@ const barOf = (old: vec4): vec4 => {
   const aim = game.at(vec2(5, 0))
   const both = smoothstep(0.75, 0.25, then - soon) * step(then, 7)
   const far = barSize() * 0.72
-  let goal = one + mix(-clamp((aim.x - one) / max(aim.y - low(), 0.1) * 0.1, -far * 0.6, far * 0.6), clamp(two - one, -far, far), both) * step(soon, 7)
-  let quick = 7 + 7 * smoothstep(0.6, 0.25, soon)
+  const side = clamp((aim.x - one) / max(aim.y - low(), 0.1) * 0.1, -far * 0.6, far * 0.6)
+  let goal = one + clamp((two - one) * both - side, -far, far) * step(soon, 7)
+  let quick = clamp(5 / max(soon, 0.1), 8, 24)
   for (const q of pointers) {
     if (q.gone <= 0) {
       goal = q.where.x * ratio()
-      quick = 14
+      quick = 28
     }
   }
+  // It has some weight: it starts and stops softly.
   const reach = f.y * 0.5 - barSize()
-  const x = old.w < 0.5 ? f.x : mix(old.x, clamp(goal, f.x - reach, f.x + reach), 1 - exp(-dt * quick))
-  const v = mix(old.y, old.w < 0.5 ? 0 : (x - old.x) / max(dt, 0.004), 0.3)
+  const stop = clamp(goal, f.x - reach, f.x + reach)
+  const pull = old.y + (old.x - stop) * quick
+  const x = first ? f.x : stop + (old.x - stop + pull * dt) * exp(-dt * quick)
+  const v = first ? 0 : (old.y - pull * quick * dt) * exp(-dt * quick)
   // How often it turned back lately, long ways counting more.
   const turned = v * old.y < 0
   const way = max(old.w - 1, 0) + abs(v) * dt
@@ -333,7 +385,7 @@ const barOf = (old: vec4): vec4 => {
 const breakOf = (n: number): vec4 => {
   const me = game.at(vec2(n + 8, 1))
   let next = game.at(vec2(9, 0)).x
-  let mine = vec4(me.xyz, time < 0.4 ? 9 : min(me.w + max(dt, 0.001), 9))
+  let mine = vec4(me.xyz, first ? 9 : min(me.w + max(dt, 0.001), 9))
   for (let k = 0; k < 3; k++) {
     const h = game.at(vec2(k, 2))
     if (h.z <= 0 && h.w > 0.5 && mod(h.w, 8) < 1.5) {
@@ -350,19 +402,48 @@ const breakOf = (n: number): vec4 => {
   return mine
 }
 
+// How far the back of a block lies behind its face, as the eye sees it: towards the point where all lines meet.
+const leanOf = (seat: vec2): vec2 => {
+  const e = eyeAt()
+  return vec2((e.x * ratio() - seat.x) * 0.035, (e.y - seat.y) * 0.05)
+}
+
+// What is special about a block. First cell: how its glass wobbles, where in the grain it was cut, and how it bends what is behind.
+// Second cell, in half heights of its face: how far its back leans, where the seed is that it grows from, and half its width.
+const blockOf = (col: number, row: number, second: boolean): vec4 => {
+  const id = row * 12 + col
+  if (second) {
+    const c = cellOf()
+    const tall = c.y * 0.5 - GAP
+    const wide = (c.x * 0.5 - GAP) / tall
+    return vec4(leanOf(seatOf(col, row)) / tall, (noise(id, 5) - 0.5) * wide, wide)
+  }
+  return vec4(noise(id, 3), noise(id, 8), (noise(id, 11) - 0.5) * 0.03, (noise(id, 12) - 0.5) * 0.03)
+}
+
+// The flame of a candle in the window: where it is, how many steps of the nave a window height is there, and how bright it is: it breathes.
+const candleOf = (n: number): vec4 => {
+  const f = flameAt(n)
+  const e = eyeAt()
+  const near = lens() / f.z
+  return vec4(e.x * ratio() + f.x * near, e.y + (f.y + 0.03 - EYE) * near, 1 / near, 1 + 0.08 * sin(time * 2.3 + n * 2) * sin(time * 1.4 + n))
+}
+
 const game: Buffer = buffer({ size: [48, 12], float: 32, filter: 'nearest' }, p => {
   const i = p.cell.x
   const j = p.cell.y
   if (j > 8.5) {
     const q = game.at(vec2(j - 9, 1))
     const e = game.at(vec2(j - 9, 2))
-    return i < 0.5 ? vec4(q.xy, e.w > 2.5 && e.w < 3.5 && e.z <= 0 ? 0 : 1, step(0.01, abs(q.w))) : game.at(vec2(i - 1, j))
+    const lost = e.w > 2.5 && e.w < 3.5
+    // One that falls past the bar dwindles, and grows again where it comes back.
+    return i < 0.5 ? vec4(q.xy, lost && e.z <= 0 ? 0 : 1, smoothstep(-0.13, -0.03, q.y - low()) * (lost ? smoothstep(0, 0.3, e.z) : 1)) : game.at(vec2(i - 1, j))
   }
   if (j > 2.5) {
-    return i < 11.5 ? brickOf(i, j - 3) : vec4(0, 0, 0, 0)
+    return i < 11.5 ? brickOf(i, j - 3) : i < 35.5 ? blockOf(mod(i, 12), j - 3, i > 23.5) : vec4(0, 0, 0, 0)
   }
   if (j > 0.5) {
-    return i < 2.5 ? orbOf(i, j) : j < 1.5 && i > 7.5 && i < 23.5 ? breakOf(i - 8) : vec4(0, 0, 0, 0)
+    return i < 2.5 ? orbOf(i, j) : j < 1.5 && i > 7.5 && i < 40.5 ? (i < 23.5 ? breakOf(i - 8) : candleOf(i - 24)) : vec4(0, 0, 0, 0)
   }
   const now = game.at(vec2(0, 0))
   const mood = game.at(vec2(1, 0))
@@ -377,23 +458,24 @@ const game: Buffer = buffer({ size: [48, 12], float: 32, filter: 'nearest' }, p 
       const h = game.at(vec2(k, 2))
       more += h.z <= 0 && h.w > 0.5 && mod(h.w, 8) < 1.5 ? 1 : 0
     }
-    return i < 9.5 ? vec4(mod(old.x + more, 1600), old.y * exp(-dt * 1.6) + more, 0, 0) : vec4(lightsOf(3, mod(mood.x, 5)), 1)
+    return i < 9.5 ? vec4(mod(old.x + more, 1600), old.y * exp(-dt * 1.6) + more, more > 0 || wall.x < 0.5 ? 0 : old.z + dt, 0) : vec4(lightsOf(3, mod(mood.x, 5)), 1)
   }
   if (i > 4.5) {
-    // Any brick that is left will do; it changes now and then.
-    const old = game.at(vec2(5, 0))
+    // Any brick that is left will do; with none left, a place on the left, in the middle or on the right. After every
+    // catch it is another one, so that the marbles go different ways.
+    const seed = game.at(vec2(5, 0)).z + (game.at(vec2(4, 0)).y <= 0 ? 1 : 0)
     let best = -1
-    let spot = vec2(field().x, 0.8)
+    let spot = vec2(field().x + (mod(seed, 3) - 1) * field().y * 0.3, 0.8)
     for (let r = 0; r < 6; r++) {
       for (let c = 0; c < 12; c++) {
-        const rank = noise(c + floor(time * 0.8), r) + r * 0.1
+        const rank = noise(c + mod(seed, 64), r) + r * 0.1
         if (game.at(vec2(c, 3 + r)).x > 0.5 && rank > best) {
           best = rank
           spot = vec2(seatOf(c, r))
         }
       }
     }
-    return vec4(spot, old.z, 0)
+    return vec4(spot, seed, 0)
   }
   if (i > 2.5) {
     const bar = game.at(vec2(3, 0))
@@ -401,8 +483,8 @@ const game: Buffer = buffer({ size: [48, 12], float: 32, filter: 'nearest' }, p 
       return barOf(bar)
     }
     let hit = game.at(vec2(4, 0))
-    const haste = max(hit.z * exp(-dt * 6), abs(bar.y) * 0.112 / barSize())
-    hit = vec4(hit.x, time < 0.1 ? 9 : min(hit.y + max(dt, 0.001), 9), haste, 0)
+    const haste = max(hit.z * exp(-dt * 2.5), abs(bar.y) * 0.112 / barSize())
+    hit = vec4(hit.x, first ? 9 : min(hit.y + max(dt, 0.001), 9), haste, 0)
     for (let k = 0; k < 3; k++) {
       const h = game.at(vec2(k, 2))
       if (h.z <= 0 && h.w > 1.5 && h.w < 2.5) {
@@ -429,11 +511,12 @@ const game: Buffer = buffer({ size: [48, 12], float: 32, filter: 'nearest' }, p 
   let joy = 0
   for (let k = 0; k < 3; k++) {
     const h = game.at(vec2(k, 2))
+    const lost = h.w > 2.5 && h.w < 3.5
+    hurt = lost && h.z < 0.12 ? 1 : hurt
     if (h.z <= 0) {
-      if (h.w > 2.5 && h.w < 3.5) {
+      if (lost) {
         points = max(points - 10, 0)
         combo = 0
-        hurt = 1
       } else if (mod(h.w, 8) > 0.5 && mod(h.w, 8) < 1.5) {
         combo = min(combo + 0.5, 10)
         points += 1 + floor(combo / 3)
@@ -446,7 +529,7 @@ const game: Buffer = buffer({ size: [48, 12], float: 32, filter: 'nearest' }, p 
   }
   // The light changes with every new wall. (A game that starts with points starts with their light.)
   const goal = time < 0.6 ? floor(now.x / 50) : mood.z + step(1.3, wall.z)
-  return vec4(time < 0.6 ? goal : mix(mood.x, goal, 1 - exp(-dt * 0.8)), max(hurt, mood.y * exp(-dt * 2.2)), goal, max(joy, mood.w * exp(-dt * 4)))
+  return vec4(time < 0.6 ? goal : mix(mood.x, goal, 1 - exp(-dt * 0.8)), hurt > 0.5 ? min(mood.y + dt * 9, 1) : mood.y * exp(-dt * 2.2), goal, max(joy, mood.w * exp(-dt * 4)))
 })
 
 // ---------------------------------------------------------------- made once
@@ -537,11 +620,13 @@ const grain = buffer({ size: [480, 256], once: true, wrap: 'repeat' }, p => {
     const cx = floor(x * many)
     const cy = floor(y * many)
     const seed = cx * 7 + cy * 131 + k * 53
-    const r = 0.05 + 0.2 * pow(noise(seed, 5), 3)
+    const r = 0.05 + 0.2 * pow(max(noise(seed, 5), 0.0001), 3)
     const q = vec2(fract(x * many) - 0.3 - 0.4 * noise(seed, 1), fract(y * many) - 0.3 - 0.4 * noise(seed, 2))
     const d = length(q) / r
     const on = step(0.45, noise(seed, 9))
-    bubble += on * (exp(-pow(abs(d - 0.85) * 5, 2)) * (0.12 + 0.25 * smoothstep(-0.6, 0.8, (q.y + q.x * 0.6) / r)) + exp(-pow(length(vec2(q.x / r + 0.3, q.y / r + 0.35)) * 3.2, 2)) * 0.3 - 0.14 * smoothstep(1, 0.8, d))
+    const skin = (d - 0.85) * 5
+    const spot = vec2(q / r + vec2(0.3, 0.35))
+    bubble += on * (exp(-skin * skin) * (0.12 + 0.25 * smoothstep(-0.6, 0.8, (q.y + q.x * 0.6) / r)) + exp(dot(spot, spot) * -10.24) * 0.3 - 0.14 * smoothstep(1, 0.8, d))
   }
   const lines = tile(x * 5, y * 120, 5, 120) * 0.6 + tile(x * 11 + 5, y * 60, 11, 60) * 0.4
   return vec4(ripple, clamp(bubble, 0, 1), lines, clouds)
@@ -752,14 +837,6 @@ const hall = (q: vec3): number => {
   return min(min(min(pier, min(upper, roll)), min(lift, course)), min(min(top, aisle), min(min(last, rings), min(steps, y))))
 }
 
-// Eighteen candles: thirteen on the steps, five on tall stands along the piers. The foot of each flame.
-const flameAt = (n: number): vec3 => {
-  if (n > 12.5) {
-    return vec3(-3.3, 1.18, END - (n - 12) * BAY)
-  }
-  return vec3((n - 6) * 0.41, 0.4 + 0.15 * noise(n, 5) + 0.1 * mod(n, 2), END - 1 + 0.3 * mod(n, 2))
-}
-
 // The stone of the nave, half size: how much of the three lights every spot gives back; w is how far away it is.
 const nave = buffer({ float: 16, once: true, scale: 0.5 }, p => {
   const d = vec3(look(p.uv), 1)
@@ -850,7 +927,8 @@ const room = buffer({ once: true }, p => {
   let stone = vec3(0, 0, 0)
   for (let i = 0; i < 12; i++) {
     const r = sqrt((i + 0.5) / 12) * (2 + 2.2 * exp(-from * 0.25))
-    stone = vec3(stone + nave.sample(vec2(p.uv + vec2(cos(i * 2.4), sin(i * 2.4)) * r / size)).rgb / 12)
+    // The clamp changes nothing. It shows the app that this looks nearby, which is quick.
+    stone = vec3(stone + nave.sample(vec2(p.uv + clamp(vec2(cos(i * 2.4), sin(i * 2.4)) * r / size, -0.02, 0.02))).rgb / 12)
   }
   let light = vec4(stone, 0)
   // Tall windows in the outer walls, seen between the piers. The nearer, the softer: the eye is on the great window.
@@ -886,31 +964,44 @@ const room = buffer({ once: true }, p => {
       const o = i - 4
       mirror = vec4(mirror + paneAt(d.x * (END + 0.2) + lean.x * back, (back + 0.2) * -d.y + lean.y * back + o * (0.03 + 0.014 * back), 1.3 + 0.35 * back) * (exp(-o * o * 0.1) / 5.2))
     }
-    const drawn = vec4(paneAt(x + back * SLANT, back, 0) * smoothstep(-4.05, -3.75, x))
+    // It is seen so flat that every point takes the mean of a few looks.
+    let drawn = vec4(0, 0, 0, 0)
+    for (let i = 0; i < 8; i++) {
+      const far = EYE / max((3.5 - i) / 8 * fine - d.y, 0.0001)
+      drawn = vec4(drawn + paneAt((d.x + (mod(i * 3, 8) - 3.5) / 8 * fine) * far + (END - far) * SLANT, END - far, 0) * (smoothstep(-4.05, -3.75, x) / 8))
+    }
     light = vec4(light * tone + (drawn * (0.62 * tone) + mirror * (0.03 + 0.75 * graze)) * ground)
   }
   // The candles: their light in the floor, then what they stand on, the wax that glows near the flame, and the wick.
   for (let i = 0; i < 18; i++) {
     const f = flameAt(i)
     const qx = d.x * f.z - f.x
-    const h = EYE + d.y * f.z
+    const foot = EYE + d.y * f.z
     const away = f.z - z
     if (ground > 0 && away > 0) {
       const mx = (qx + lean.x * away) / (0.018 + 0.006 * away)
       const my = away * -d.y + lean.y * away - f.y
       light = vec4(light + vec4(0.02, 1, 0.12, 0) * (exp(-mx * mx) * exp(-my * my * 9) * (0.05 + 1.1 * graze) * ground))
     }
-    if (abs(qx) < 0.2 && h > -0.02 && h < f.y && f.z < from + 0.1) {
+    if (abs(qx) < 0.2 && foot > -0.02 && foot < f.y + 0.01 && f.z < from + 0.1) {
       const pan = i > 12.5 ? f.y - 0.3 : 0.15
-      const stand = (0.012 + 0.024 * exp(-pow((h - 0.34) * 34, 2) * step(0.34, h) - pow((0.34 - h) * 34, 2) * step(h, 0.34)) + 0.02 * exp(-abs(h - 0.6) * 30) + 0.13 * exp(-h * 20) + 0.03 * exp(-abs(pan - h) * 26)) * step(12.5, i)
-      const wax = step(pan, h)
-      const lip = (h - pan + 0.008) / 0.012
-      const r = wax > 0.5 ? (h < f.y - 0.035 ? 0.021 : 0.0025) : abs(lip) < 1 ? (i > 12.5 ? 0.085 : 0.05) * sqrt(1 - lip * lip) : stand
-      const on = smoothstep(fine * f.z * 0.7, -fine * f.z * 0.7, abs(qx) - r) * step(0.001, r)
-      const n = clamp(qx / max(r, 0.001), -1, 1)
-      const glow = exp((h - f.y) * 8)
-      const iron = vec4(vec4(0.02, 0.5, 0.06, 0) * (0.03 + 0.5 * exp(-(n + 0.35) * (n + 0.35) * 14) * (0.12 + glow)) + vec4(0.02, 0.05, 0.3, 0) * (smoothstep(0.35, 0.95, n) * 0.4))
-      light = vec4(mix(light, wax > 0.5 ? vec4(vec4(0.01, 0.62, 0.12, 0) * ((glow * 0.75 + 0.9 * exp((h - f.y) * 34) + 0.03) * (1 - 0.35 * n * n))) : iron, on))
+      let on = 0
+      let sum = vec4(0, 0, 0, 0)
+      for (let j = 0; j < 4; j++) {
+        const h = foot + (j - 1.5) * 0.25 * fine * f.z
+        const knob = (h - 0.34) * 34
+        const stand = (0.012 + 0.024 * exp(-knob * knob) + 0.02 * exp(-abs(h - 0.6) * 30) + 0.13 * exp(-h * 20) + 0.03 * exp(-abs(pan - h) * 26)) * step(12.5, i)
+        const wax = step(pan, h)
+        const lip = (h - pan + 0.008) / 0.012
+        const r = wax > 0.5 ? (h < f.y - 0.035 ? 0.021 : 0.0025) : abs(lip) < 1 ? (i > 12.5 ? 0.085 : 0.05) * sqrt(1 - lip * lip) : stand
+        const part = smoothstep(fine * f.z * 0.7, -fine * f.z * 0.7, abs(qx) - r) * step(0.001, r) * step(h, f.y) * 0.25
+        const n = clamp(qx / max(r, 0.001), -1, 1)
+        const glow = exp((h - f.y) * 8)
+        const iron = vec4(vec4(0.02, 0.5, 0.06, 0) * (0.03 + 0.5 * exp(-(n + 0.35) * (n + 0.35) * 14) * (0.12 + glow)) + vec4(0.02, 0.05, 0.3, 0) * (smoothstep(0.35, 0.95, n) * 0.4))
+        sum = vec4(sum + (wax > 0.5 ? vec4(vec4(0.01, 0.62, 0.12, 0) * ((glow * 0.75 + 0.9 * exp((h - f.y) * 34) + 0.03) * (1 - 0.35 * n * n))) : iron) * part)
+        on += part
+      }
+      light = vec4(light * (1 - on) + sum)
     }
   }
   // Light in the dusty air, from the great window down to the floor, in streaks. It is thickest right behind the window.
@@ -933,11 +1024,12 @@ const room = buffer({ once: true }, p => {
   const small = length(vec2(cx, cy)) / 0.505
   if (r < 1.02 || small < 1 && from > END - 0.4) {
     const big = r < 1.02 ? 1 : 0
-    const gap = mix(3, 0.95, big) * fine
+    const wide = mix(11.9, 3.8, big) * fine
+    const skew = [-1, 3, -3, 1]
     const at = vec2(mix(cx, gx / RIM, big), mix(cy, gy / RIM, big))
     let sum = vec4(0, 0, 0, 0)
     for (let i = 0; i < 4; i++) {
-      sum = vec4(sum + rose(at.x + (mod(i, 2) * 2 - 1) * gap, at.y + (floor(i / 2) * 2 - 1) * gap, 1.5 * gap) * 0.25)
+      sum = vec4(sum + rose(at.x + skew[floor(i)]! / 8 * wide, at.y + (i * 2 - 3) / 8 * wide, 0.38 * wide) * 0.25)
     }
     // The stone between the panes is round: the candles light it from below, the glass from beside.
     const depth = opening(at.x, at.y)
@@ -945,12 +1037,12 @@ const room = buffer({ once: true }, p => {
     const side = exp(min(depth + 0.002, 0) * 110) * step(depth, 0.002)
     const lower = exp(-(at.y + 1) * 1.1)
     const rib = vec4(vec4(0, 0.2, 0, 0) * (max(-g.y, 0) * lower + 0.05) + vec4(0.03, 0.01, 0.05, 0) * (max(g.y * 0.6 + g.x * 0.6, 0)))
-    light = vec4(mix(light, vec4(light * 0.3 + sum * mix(0.34, 1, big) + rib * side), big > 0.5 ? smoothstep(1.004 + fine, 1.004 - fine, r) : 1))
+    light = vec4(mix(light, vec4(light * 0.3 + sum * mix(0.34, 1, big) + rib * side), big > 0.5 ? smoothstep(1.004 + 3 * fine, 1.004 - 3 * fine, r) : 1))
   } else if (from > END - 0.4) {
     light = vec4(light * (1 - 0.55 * exp(-abs(small - 1.06) * 26)) + vec4(0.01, 0.02, 0.02, 0) * exp(-abs(small - 1.18) * 30))
   }
   const dither = (noise(p.pixel.x * 0.137, p.pixel.y * 0.173) - 0.5) / 255
-  return vec4(pow(vec4(light * 0.25), vec4(0.3333, 0.3333, 0.3333, 0.3333)) + dither)
+  return vec4(pow(vec4(max(light * 0.25, vec4(0.000001, 0.000001, 0.000001, 0.000001))), vec4(0.3333, 0.3333, 0.3333, 0.3333)) + dither)
 })
 
 const roomAt = (uv: vec2): vec4 => {
@@ -996,7 +1088,7 @@ const wave = (x: number, y: number, kind: number): vec3 => {
 // What a look out of the glass sees. x: the moon and the great window behind, up on the right, tall windows on the left,
 // and light on the floor; y: rows of candles.
 const outside = (d: vec3): vec2 => {
-  const c = max(dot(d, normalize(vec3(0.42, 0.75, -0.6))), 0)
+  const c = max(dot(d, normalize(vec3(0.42, 0.75, -0.6))), 0.0001)
   const turn = atan(d.x, -d.z)
   const u = d.x / max(-d.z, 0.05) - 0.45
   const v = d.y / max(-d.z, 0.05) - 0.3
@@ -1004,7 +1096,7 @@ const outside = (d: vec3): vec2 => {
   const petals = smoothstep(0.1, 0.35, abs(sin(atan(v, u) * 6))) * smoothstep(0.02, 0.05, abs(r - 0.24)) * smoothstep(0.02, 0.04, abs(r - 0.1))
   const slots = smoothstep(0.55, 0.75, cos(turn * 11)) * smoothstep(-0.45, -0.6, turn) * smoothstep(-1.7, -1.5, turn) * smoothstep(0, 0.04, d.y) * smoothstep(0.5, 0.44, d.y)
   const ground = smoothstep(-0.3, -0.5, d.y) * smoothstep(0.2, -0.4, d.z) * (0.5 + 0.5 * cos(d.x / d.y * 15) * cos(d.z / d.y * 15))
-  const flames = pow(0.5 + 0.5 * cos(turn * 20), 6) * exp(-(d.y + 0.2) * (d.y + 0.2) * 300) * smoothstep(0.4, 0, d.z)
+  const flames = pow(max(0.5 + 0.5 * cos(turn * 20), 0.0001), 6) * exp(-(d.y + 0.2) * (d.y + 0.2) * 300) * smoothstep(0.4, 0, d.z)
   return vec2(pow(c, 60) * 9 + pow(c, 9) * 1.5 + pow(c, 2.5) * 0.35 + 0.02 + step(d.z, 0) * smoothstep(0.42, 0.4, r) * (0.15 + petals) + slots * 0.7 + ground * 0.4, flames * 9)
 }
 
@@ -1038,7 +1130,7 @@ const gem = buffer({ size: [480, 256], once: true }, p => {
     }
     // An edge is a little round, so it finds the light more often than a face.
     const round = normalize(vec3(n + beside))
-    edges += exp(-(next - z) * 42) * (0.12 + pow(max(dot(round, normalize(vec3(-0.25, 0.72, 0.62))), 0), 5)) * 0.25
+    edges += exp(-(next - z) * 42) * (0.12 + pow(max(dot(round, normalize(vec3(-0.25, 0.72, 0.62))), 0.0001), 5)) * 0.25
     let o = vec3(px, py, z)
     n = normalize(vec3(n + wave(px, py, kind) * 0.22))
     let c = -dot(d, n)
@@ -1108,7 +1200,8 @@ const lamp: Buffer = buffer({ size: [14, 8], float: 16 }, p => {
   const col = p.cell.x - 1
   const row = 6 - p.cell.y
   const old = lamp.at(p.cell)
-  let goal = vec4(pale() * 0.07, 0)
+  // When a wall is cleared, nothing holds the moonlight back.
+  let goal = vec4(pale() * (0.07 + 0.36 * game.at(vec2(2, 0)).w), 0)
   if (col > -0.5 && col < 11.5 && row > -0.5 && row < 5.5) {
     const b = game.at(vec2(col, 3 + row))
     const on = b.x * smoothstep(0, 0.7, b.y)
@@ -1152,41 +1245,7 @@ const beams = buffer({ scale: 0.25, float: 16 }, p => {
   return vec4(vec3(sum / 6 * fall * (0.25 + 1.5 * smoothstep(0.3, 0.85, dust)) * (0.5 + cloud)), 1)
 })
 
-// ---------------------------------------------------------------- the room
-
-// One light-valued picture, float 16. Every shape is drawn into it: opaque things with alpha 1, glowing ones with alpha 0.
-const stage = buffer({ float: 16 })
-
-const back = shapes({ count: 4, instances: 1, cover: 1.02, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
-  // Which brick stands between a spot and the moon: worked out here, once for the whole window.
-  const uv = vec2(mod(v, 2), floor(v / 2))
-  const c = cellOf()
-  const e = eyeAt()
-  const k = lens() / 9
-  return { at: vec2(uv * 2 - 1), a: vec4(look(uv), (e.x * ratio() - field().x) / c.x + 7, k / c.x), b: vec4((TOP - e.y) / c.y - 7, k / c.y, 1 + 0.45 * game.at(vec2(2, 0)).w, 0) }
-}, s => {
-  // The light swells when a wall is cleared.
-  const bare = vec4(roomAt(s.uv) * s.b.z)
-  const much = bare.x + bare.y * 0.4 + bare.z
-  // The great window shines by itself.
-  const g = vec2(vec2(s.a.x, s.a.y) * (END + 0.2) + vec2(0, EYE - ROSE))
-  const own = smoothstep(1.02, 0.98, dot(g, g) / RIM / RIM)
-  // Where a look meets the floor or the row of piers; the light of the moon falls there through the wall of glass.
-  const z = min(min(EYE / max(-s.a.y, 0.001), 3.95 / max(-s.a.x, 0.001)), END)
-  const up = 9 - z
-  const pool = vec4(lamp.sample(vec2((s.a.z + (s.a.x * z + up * SLANT) * s.a.w) / 14, ((s.a.y * z + up) * s.b.y - s.b.x) / 8)) * step(z, END - 0.9))
-  const light = vec3(dye(bare))
-  const beam = beams.sample(s.uv).rgb
-  const tinted = vec3(light * (1 - 0.5 * pool.a) + pool.rgb * much * 1.5)
-  const night = 0.72 + 0.56 * grain.sample(vec2(s.uv.x * 0.5 + time * 0.006, s.uv.y * 0.5 + time * 0.004)).w
-  // Along the way of the bar the light on the floor is held back, so that the bar stands out and nothing flickers.
-  const rail = (s.uv.y - low()) * 24
-  const held = 1 + 12 * much * exp(-rail * rail)
-  return vec4(vec3((mix(tinted, light * night, own) + beam * (0.2 + much * 1.7) * (1 - own * 0.7)) / held), 1)
-})
-
-// ---------------------------------------------------------------- small life in the air
-
+// Orb 0 is gold, 1 is moonlight, 2 is copper; the bar shines like the last one.
 const lightOf = (i: number): vec3 => {
   return vec3(i < 0.5 ? mix(vec3(1, 0.5, 0.1), warm(), 0.45) : i < 1.5 ? mix(vec3(0.72, 0.88, 1), pale(), 0.35) : mix(vec3(1, 0.5, 0.32), warm(), 0.15))
 }
@@ -1197,133 +1256,204 @@ const shine = (): number => {
   return (1 - 0.9 * smoothstep(1.8, 3.2, game.at(vec2(3, 0)).z)) / (1 + rush * rush)
 }
 
-// 0-89 dust that shines where a shaft of light passes. 90-107 the flames of the candles. 108-111 the light of the orbs and of the bar on the stone.
-const air = shapes({ count: 4, instances: 112, cover: 0.98, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// How far the light of something at (x, y) reaches to a spot.
+const reached = (x: number, y: number): number => {
+  const r = max(1 - x * x - y * y, 0)
+  return r * r
+}
+
+// Light so soft that it is painted small: rgb what the marbles and the bar throw on the stone, w the air around the candles.
+const halos = buffer({ scale: 0.25, float: 16 }, p => {
+  const x = p.uv.x * ratio()
+  const y = p.uv.y
+  let light = vec3(lightOf(3) * (shine() * reached((x - game.at(vec2(3, 0)).x) / 0.3, (y - low()) / 0.16)))
+  for (let i = 0; i < 3; i++) {
+    const q = game.at(vec2(i, 1))
+    light = vec3(light + lightOf(i) * (game.at(vec2(0, 9 + i)).w * reached((x - q.x) / 0.2, (y - q.y) / 0.2)))
+  }
+  let halo = 0
+  // A halo ends before the second candle beside it: the five nearest on the steps, and the four by the piers that can be seen.
+  const mid = floor((x - eyeAt().x * ratio()) / lens() * (END - 0.85) / 0.41 + 6.5)
+  for (let i = 0; i < 9; i++) {
+    const n = i < 5 ? mid + i - 2 : i + 8
+    if (n > -0.5 && (n < 12.5 || i > 4.5)) {
+      const c = game.at(vec2(24 + n, 1))
+      const r = length(vec2(x - c.x, y - c.y)) * c.z
+      // Its bright middle is drawn with the flame.
+      halo += c.w * (r < 0.2 ? 0.0658 - 0.8 * r * r : (exp(-r * 9) * 0.2 + exp(-r * 30) * 0.3) * smoothstep(0.7, 0.3, r))
+    }
+  }
+  return vec4(light, halo)
+})
+
+// ---------------------------------------------------------------- the room
+
+// The light of a flame.
+const fire = (): vec3 => {
+  return vec3(mix(vec3(1, 0.48, 0.12), warm(), 0.4))
+}
+
+// One light-valued picture, float 16: the room, and every shape drawn over it, opaque things with alpha 1, glowing ones with alpha 0.
+const stage = buffer({ float: 16 }, p => {
+  const d = look(p.uv)
+  // The light swells when a wall is cleared.
+  const stone = roomAt(p.uv)
+  const bare = vec4(stone * (1 + 0.45 * game.at(vec2(2, 0)).w))
+  const much = bare.x + bare.y * 0.4 + bare.z
+  const light = vec3(dye(bare))
+  // The great window shines by itself; clouds pass behind it.
+  const g = vec2(d * (END + 0.2) + vec2(0, EYE - ROSE))
+  const own = smoothstep(1.02, 0.98, dot(g, g) / RIM / RIM)
+  let color = vec3(beams.sample(p.uv).rgb * ((0.2 + much * 1.7) * (1 - own * 0.7)))
+  if (own > 0) {
+    color = vec3(color + light * (own * (0.72 + 0.56 * grain.sample(vec2(p.uv.x * 0.5 + time * 0.006, p.uv.y * 0.5 + time * 0.004)).w)))
+  }
+  if (own < 1) {
+    // Where a look meets the floor or the row of piers; there the light of the moon falls through the wall of glass.
+    const c = cellOf()
+    const e = eyeAt()
+    const z = min(min(EYE / max(-d.y, 0.001), 3.95 / max(-d.x, 0.001)), END)
+    const up = 9 - z
+    // Which brick stands between that spot and the moon.
+    const k = lens() / 9
+    const at = vec2((e.x * ratio() - field().x + (d.x * z + up * SLANT) * k) / c.x + 7, ((d.y * z + up) * k + e.y - TOP) / c.y + 7)
+    const pool = vec4(lamp.sample(vec2(at.x / 14, at.y / 8)) * smoothstep(END - 0.2, END - 2.6, z))
+    color = vec3(color + (light * (1 - 0.5 * pool.a) + pool.rgb * (much * 1.5)) * (1 - own))
+  }
+  // Along the way of the bar the light on the floor is held back, so that the bar stands out and nothing flickers.
+  const rail = (p.uv.y - low()) * 24
+  const held = 1 + 12 * much * exp(-rail * rail)
+  // Dark stone takes more of the light of the marbles than bright glass.
+  const near = halos.sample(p.uv)
+  const some = stone.x + stone.y + stone.z
+  return vec4(vec3(color / held + near.rgb * ((some / (1 + some * 16) + 0.0015) * 0.8) + fire() * near.w), 1)
+})
+
+// ---------------------------------------------------------------- small life in the air
+
+// 0-89 dust that shines where a shaft of light passes. 90-106 the flames of the candles.
+const air = shapes({ count: 4, instances: 107, cover: 0.066, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
   if (i < 89.5) {
-    const near = pow(noise(i, 4), 6)
+    const near = pow(max(noise(i, 4), 0.0001), 6)
     const x = fract(noise(i, 1) + time * (0.004 + 0.006 * noise(i, 6)) * (noise(i, 7) - 0.6) + 0.012 * sin(time * 0.3 + i))
     const y = fract(noise(i, 2) - time * (0.003 + 0.008 * noise(i, 8)) + 0.01 * sin(time * 0.23 + i * 2))
     const wide = (0.0011 + 0.0012 * noise(i, 3) + 0.008 * near) * step(0.02, y)
     const light = vec3(beams.sample(vec2(x, y)).rgb * 2.2 + pale() * 0.012)
     return { at: vec2((x + side.x * wide / ratio()) * 2 - 1, (y + side.y * wide) * 2 - 1), a: vec4(side, 0, 0), b: vec4(light * (0.35 + 0.65 * noise(i, 9)) * (1 - near * 0.93) * smoothstep(0, 0.05, y) * smoothstep(1, 0.95, y), 0) }
   }
-  if (i > 107.5) {
-    const q = i > 110.5 ? vec2(game.at(vec2(3, 0)).x, low()) : game.at(vec2(i - 108, 1)).xy
-    const reach = i > 110.5 ? vec2(0.3, 0.16) : vec2(0.2, 0.2)
-    return { at: vec2((q.x + side.x * reach.x) / ratio() * 2 - 1, (q.y + side.y * reach.y) * 2 - 1), a: vec4(side, 2, 0), b: vec4(vec3(lightOf(i - 108) * (i > 110.5 ? shine() : 1)), 0) }
-  }
-  const f = flameAt(i - 90)
-  const e = eyeAt()
-  const at = vec2(e.x + f.x / f.z * lens() / ratio(), e.y + (f.y + 0.03 - EYE) / f.z * lens())
-  const wide = 0.7 / f.z * lens()
-  const life = 1 + 0.1 * sin(time * 5.1 + i * 2) * sin(time * 3.3 + i)
-  return { at: vec2((at.x + side.x * wide / ratio()) * 2 - 1, (at.y + side.y * wide) * 2 - 1), a: vec4(side * 0.7, 1, life), b: vec4(warm(), 0.7 / wide / res.y), hide: f.z < 2 }
+  const c = game.at(vec2(i - 66, 1))
+  const wide = 0.2 / c.z
+  // It leans a little with the air.
+  const sway = 0.65 * sin(time * 0.9 + i * 2.4) + 0.35 * sin(time * 2.1 + i * 5.1)
+  return { at: vec2((c.x + side.x * wide) / ratio() * 2 - 1, (c.y + side.y * wide) * 2 - 1), a: vec4(side * 0.2, 1, sway * 0.4), b: vec4(fire() * c.w, c.w) }
 }, s => {
-  if (s.a.z > 1.5) {
-    const r = dot(s.a.xy, s.a.xy)
-    const bare = roomAt(s.uv)
-    const much = bare.x + bare.y + bare.z
-    return vec4(s.b.rgb * ((much / (1 + much * 16) + 0.0015) * 0.8 * (1 - r) * (1 - r) * step(r, 1)), 0)
-  }
+  const x = s.a.x
+  const y = s.a.y
   if (s.a.z < 0.5) {
     const r = dot(s.a.xy, s.a.xy)
     return vec4(s.b.rgb * exp(-r * 3) * smoothstep(1, 0.6, r), 0)
   }
-  const x = s.a.x
-  const y = s.a.y
-  const r = length(vec2(x, y))
-  const gold = vec3(mix(vec3(1, 0.48, 0.12), s.b.rgb, 0.4))
-  const halo = (exp(-r * 9) * 0.2 + exp(-r * 30) * 0.3) * smoothstep(0.7, 0.3, r)
-  // A flame leans a little with the air.
-  const tall = clamp((y + 0.035) / 0.13, 0, 1)
-  const body = abs(x - 0.02 * tall * tall * sin(s.a.w * 60)) - 0.023 * sqrt(tall) * (1 - tall) * 2.1
-  const flame = smoothstep(s.b.w + 0.003, -s.b.w - 0.003, body) * step(0.001, tall) * step(tall, 0.999)
-  return vec4(vec3(gold * halo + vec3(mix(vec3(1, 0.72, 0.32), gold, 0.3)) * flame * (1.2 + 1.6 * smoothstep(0, 0.4, tall))) * s.a.w, 0)
+  // The bright middle of its halo, and the flame.
+  const r = min(length(vec2(x, y)), 0.2)
+  const halo = exp(-r * 9) * 0.2 + exp(-r * 30) * 0.3 - 0.0658 + 0.8 * r * r
+  const tall = clamp((y + 0.035) / 0.135, 0, 1)
+  const body = abs(x - 0.05 * tall * tall * s.a.w) - 0.049 * sqrt(tall) * (1 - tall) + 0.006 * tall * tall * tall
+  const fine = fwidth(y)
+  const flame = smoothstep(fine + 0.003, -fine - 0.003, body) * step(0.001, tall) * step(tall, 0.999)
+  return vec4(s.b.rgb * halo + vec3(mix(vec3(vec3(1, 0.72, 0.32) * s.b.w), s.b.rgb, 0.3)) * (flame * (1.2 + 1.6 * smoothstep(0, 0.4, tall))), 0)
 })
 
 // ---------------------------------------------------------------- the wall of glass
 
-// How far the back of a block lies behind its face, as the eye sees it: towards the point where all lines meet.
-const leanOf = (seat: vec2): vec2 => {
-  const e = eyeAt()
-  return vec2((e.x * ratio() - seat.x) * 0.035, (e.y - seat.y) * 0.05)
-}
-
 // Seventy-two blocks, each cut in two steps along its edge. The near ones hide the sides of the far ones.
-const wall = shapes({ count: 4, instances: 72, cover: 0.62, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// a: where, from its middle, and where in the picture of its cut; b: its colour, its number and how far it has grown.
+const wall = shapes({ count: 4, instances: 72, cover: 0.55, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const row = floor(i / 12)
   const col = i - row * 12
   const b = game.at(vec2(col, 3 + row))
   const c = cellOf()
   const seat = seatOf(col, row)
   const lean = leanOf(seat)
-  const far = vec2(c * 0.5 + 0.004)
-  const x = mod(v, 2) < 0.5 ? min(lean.x, 0) - far.x : max(lean.x, 0) + far.x
-  const y = v < 1.5 ? min(lean.y, 0) - far.y : max(lean.y, 0) + far.y
-  const grown = clamp(b.y / 0.75, 0, 1)
+  const x = mod(v, 2) < 0.5 ? min(lean.x, 0) - c.x * 0.5 : max(lean.x, 0) + c.x * 0.5
+  const y = v < 1.5 ? min(lean.y, 0) - c.y * 0.5 : max(lean.y, 0) + c.y * 0.5
   // Four blocks, and the same four turned round.
   const kind = floor(noise(i, 7) * 7.99)
-  return { at: vec2((seat.x + x) / ratio() * 2 - 1, (seat.y + y) * 2 - 1), a: vec4(x, y, (mod(kind, 2) + x / (c.x - 0.0048) * (kind > 3.5 ? -1 : 1) + 0.5) * 0.5, (floor(mod(kind, 4) / 2) + y / (c.y - 0.0048) + 0.5) * 0.5), b: vec4(inkOf(col, row, game.at(vec2(2, 0)).y), i + 0.05 + grown * 0.9), hide: b.x < 0.5 || b.y <= 0 }
+  const ink = inkOf(col, row, game.at(vec2(2, 0)).y)
+  const tint = vec3(deep() * ink.x + warm() * ink.y + pale() * ink.z)
+  const cut = vec2((mod(kind, 2) + x / (c.x - 2 * GAP) * (kind > 3.5 ? -1 : 1) + 0.5) * 0.5, (floor(mod(kind, 4) / 2) + y / (c.y - 2 * GAP) + 0.5) * 0.5)
+  return { at: vec2((seat.x + x) / ratio() * 2 - 1, (seat.y + y) * 2 - 1), a: vec4(x, y, cut), b: vec4(tint, i + 0.05 + clamp(b.y / 0.75, 0, 1) * 0.9), hide: b.x < 0.5 || b.y <= 0 }
 }, s => {
-  const c = cellOf()
+  const tint = vec3(s.b.rgb)
+  const pearl = pale()
   const id = floor(s.b.w)
   const grown = (s.b.w - id - 0.05) / 0.9
-  const own = noise(id, 3)
-  // Everything in half heights of the block.
-  const tall = c.y * 0.5 - 0.0024
-  const wide = (c.x * 0.5 - 0.0024) / tall
-  const x = s.a.x / tall
-  const y = s.a.y / tall
-  const fine = 1 / (tall * res.y)
+  const row = floor(id / 12)
+  const cell = vec2(id - row * 12 + 12, row + 3)
+  const own = game.at(cell)
+  const more = game.at(vec2(cell.x + 12, cell.y))
+  // In half heights of the block: one point of the screen, where this is, and half the width.
+  const fine = fwidth(s.a.w) * 4
+  const x = s.a.x * fine * res.y
+  const y = s.a.y * fine * res.y
+  const wide = more.w
   const q = vec2(abs(x) - wide, abs(y) - 1)
+  const flat = max(q.x, q.y)
   const cut = (q.x + q.y + 0.3) * 0.7071
-  const d = max(max(q.x, q.y), cut)
+  const e = -max(flat, cut)
   // It grows from a seed, with slanting fronts, like a crystal.
-  const sx = (noise(id, 5) - 0.5) * wide
-  const front = max(abs(x - sx) * 0.75 + abs(y + 0.5) * 0.8, abs(y + 0.5) * 1.15 + abs(x - sx) * 0.2) - grown * (wide * 1.3 + 1.2)
-  const face = smoothstep(fine, -fine, max(d, front))
-  const pearl = pale()
-  const tint = vec3(deep() * s.b.x + warm() * s.b.y + pearl * s.b.z)
-  // Its side, seen where no neighbour hides it.
-  const lean = vec2(leanOf(seatOf(mod(id, 12), floor(id / 12))) / tall)
-  const need = clamp(max(q.x / max(abs(lean.x), 0.001) * step(0, x * lean.x), q.y / max(abs(lean.y), 0.001) * step(0, y * lean.y)), 0, 1)
-  const bx = abs(x - lean.x * need) - wide
-  const by = abs(y - lean.y * need) - 1
-  const body = smoothstep(fine, -fine, max(max(max(bx, by), (bx + by + 0.3) * 0.7071), front))
+  const sx = abs(x - more.z)
+  const sy = abs(y + 0.5)
+  const front = max(sx * 0.75 + sy * 0.8, sy * 1.15 + sx * 0.2) - grown * (wide * 1.3 + 1.2)
+  const face = smoothstep(fine, -fine, max(-e, front))
   // The cut edges of its face and of its back push aside what is behind.
-  const e = -d
-  const corner = step(max(q.x, q.y), cut)
+  const corner = step(flat, cut)
   const way = vec2(sign(x) * mix(step(q.y, q.x), 0.707, corner), sign(y) * mix(step(q.x, q.y), 0.707, corner))
   const push = 0.008 * step(e, 0.17) + 0.012 * step(e, 0.4) + 0.01 * step(e, 0.68)
-  const g = grain.sample(vec2(s.a.x * 2.1 + own * 7, s.a.y * 2.1 + noise(id, 8)))
-  const bend = vec2(way * -push - s.a.xy * 0.4 + vec2(noise(id, 11) - 0.5, noise(id, 12) - 0.5) * 0.03 + vec2(sin(s.a.y * 170 + own * 40), sin(s.a.x * 110 + own * 70)) * 0.0016)
+  // The clamp changes nothing. It shows the app that this looks nearby, which is quick.
+  const bend = vec2(clamp(own.zw, -0.015, 0.015) - way * push - s.a.xy * 0.4 + vec2(sin(s.a.y * 170 + own.x * 40), sin(s.a.x * 110 + own.x * 70)) * 0.0016)
   const behind = vec3(dye(roomAt(vec2(s.uv.x + bend.x / ratio(), s.uv.y + bend.y))))
-  const flank = vec3(behind * (tint * 1.7 + 0.06) + tint * (0.015 + 0.16 * (1 - need) * g.x + 0.34 * exp(-need * 16) + 0.2 * exp(-(1 - need) * 22)) + pale() * (0.05 * exp(-(1 - need) * 30)))
-  // Light from the moon that comes through the glass, followed once and for all.
-  const lit = gem.sample(s.a.zw)
-  const through = lit.x * lit.x * 4
-  const m = eyeAt()
-  const near = exp(-length(vec2((s.uv.x - m.x) * ratio(), s.uv.y - 0.7)) * 1.2)
-  let glow = 0
-  for (let k = 0; k < 3; k++) {
-    const o = game.at(vec2(k, 1))
-    const to = vec2(o.x - s.uv.x * ratio(), o.y - s.uv.y)
-    const r = dot(to, to)
-    glow += exp(-r * 200) * (0.16 + step(e, 0.4) * max(dot(way, to), 0) * 12)
+  const g = grain.sample(vec2(s.a.x * 2.1 + own.x * 7, s.a.y * 2.1 + own.y))
+  let color = vec3(0, 0, 0)
+  let on = face
+  if (face < 1) {
+    // Its side, seen where no neighbour hides it: how far back the eye meets it, on the flat parts and on the cut corners.
+    const run = vec2(sign(x) * more.x, sign(y) * more.y)
+    const slant = cut / max((run.x + run.y) * 0.7071, 0.001)
+    const end = q.x / max(run.x, 0.001)
+    const under = q.y / max(run.y, 0.001)
+    const level = max(end, under)
+    const need = clamp(max(slant, level), 0, 1)
+    const tone = slant > level ? 1.5 : end > under ? 1 : 0.55
+    const bx = abs(x - more.x * need) - wide
+    const by = abs(y - more.y * need) - 1
+    const body = smoothstep(fine, -fine, max(max(max(bx, by), (bx + by + 0.3) * 0.7071), front))
+    color = vec3(((behind * (tint * 1.7 + 0.06) + tint * (0.015 + 0.16 * (1 - need) * g.x + 0.3 * exp(need * -16))) * tone + (tint * 0.16 + pearl * 0.03) * max(exp(abs(slant - level) * -16) * (1 - need * 0.6), exp((need - 1) * 24))) * body)
+    on = max(face, body)
   }
-  const thick = smoothstep(0, 0.6, e)
-  const pass = vec3(mix(vec3(tint * 1.3 + 0.06), vec3(tint + 0.01), thick))
-  const glass = vec3(behind * pass * 1.5 + tint * through * (0.45 + 1.1 * near) * (0.75 + 0.5 * g.x) + tint * max(g.y - 0.52, 0) * 0.6 * thick)
-  const gleam = vec3((tint + vec3(0.32, 0.15, 0.04)) * lit.z * lit.z * 1.6 + vec3(mix(pearl, tint, 0.3)) * lit.y * (0.12 + 0.4 * near) + (tint * 0.9 + 0.05) * glow)
-  const color = vec3(glass + gleam + pearl * exp(-abs(front) * 9) * step(grown, 0.999) * 0.35)
-  return vec4(vec3(mix(vec3(flank * body), color, face)), max(face, body))
+  if (face > 0) {
+    // Light from the moon that comes through the glass, followed once and for all.
+    const lit = gem.sample(s.a.zw)
+    const here = vec2(s.uv.x * ratio(), s.uv.y)
+    const near = exp(length(vec2(here.x - eyeAt().x * ratio(), here.y - 0.7)) * -1.2)
+    const bright = step(e, 0.4) * 12
+    let glow = 0
+    for (let k = 0; k < 3; k++) {
+      const to = vec2(game.at(vec2(k, 1)).xy - here)
+      glow += exp(dot(to, to) * -200) * (0.16 + max(dot(way, to), 0) * bright)
+    }
+    const thick = smoothstep(0, 0.6, e)
+    const glass = vec3(behind * vec3(mix(vec3(tint * 1.3 + 0.06), vec3(tint + 0.01), thick)) * 1.5 + tint * (lit.x * lit.x * 4 * (0.45 + 1.1 * near) * (0.75 + 0.5 * g.x) + max(g.y - 0.52, 0) * 0.6 * thick))
+    const gleam = vec3((tint + vec3(0.32, 0.15, 0.04)) * (lit.z * lit.z * 1.6) + vec3(mix(pearl, tint, 0.3)) * (lit.y * (0.12 + 0.4 * near)) + (tint * 0.9 + 0.05) * glow)
+    color = vec3(mix(color, vec3(glass + gleam + pearl * (exp(abs(front) * -9) * step(grown, 0.999) * 0.35)), face))
+  }
+  return vec4(color, on)
 })
 
 // ---------------------------------------------------------------- a brick breaks
 
 // For each of the last breaks: 0-11 splinters, cut from where it was hit to the edge of the block; 12-21 glitter; 22 a ring.
-const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const splinters = shapes({ count: 4, instances: 368, cover: 0.094, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const which = floor(i / 23)
   const n = i - which * 23
   const e = game.at(vec2(8 + which, 1))
@@ -1336,22 +1466,24 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip'
   const seed = e.x + e.y * 31
   const tint = vec3(dye(vec4(inkOf(col, row, game.at(vec2(2, 0)).y), 0)))
   const from = vec2(seat + h * e.yz)
-  // When many break at once, each one shines less.
+  // When many break at once, each one shines less; and where the picture flashes too often.
   const crowd = max(game.at(vec2(9, 0)).y - 1.2, 0)
-  const share = 1 / (1 + 0.3 * crowd * crowd)
+  const share = (1 - 0.8 * smoothstep(0.03, 0.075, guard.sample(vec2(from.x / ratio(), from.y), 5).z)) / (1 + 0.6 * crowd * crowd)
   if (n > 11.5) {
     const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
     if (n > 21.5) {
-      const wide = 0.012 + 0.05 * (1 - exp(-t * 7))
-      const power = smoothstep(0.42, 0, t) * step(0.001, t)
-      return { at: vec2((from.x + side.x * wide) / ratio() * 2 - 1, (from.y + side.y * wide) * 2 - 1), a: vec4(side, power * share, 2), b: vec4(tint, 0), hide: power <= 0 }
+      // Smaller in a tall window, like the blocks.
+      const wide = (0.012 + 0.05 * (1 - exp(-t * 7))) * min(ratio(), 1)
+      // Not drawn where it is too weak to be seen.
+      const power = smoothstep(0.42, 0, t) * share
+      return { at: vec2((from.x + side.x * wide) / ratio() * 2 - 1, (from.y + side.y * wide) * 2 - 1), a: vec4(side, power, 2), b: vec4(tint, 0), hide: power < 0.05 }
     }
     const a = noise(n, seed) * TAU
     const speed = (0.05 + 0.22 * noise(n + 3, seed)) * (1 - exp(-t * 2.6)) / 1.2
     const at = vec2(from.x + cos(a) * speed * 1.4 + (noise(n, seed + 5) - 0.5) * h.x, from.y + sin(a) * speed - 0.13 * t * t)
     // Finer grains in a large window, so that they do not flicker there.
     const wide = (0.0014 + 0.0018 * noise(n, seed + 9)) * min(1100 / size.y, 1)
-    const power = smoothstep(1.25, 0.5, t) * step(0.001, t) * (0.75 + 0.25 * sin(t * 7 + n * 2))
+    const power = smoothstep(1.25, 0.5, t) * (0.75 + 0.25 * sin(t * 7 + n * 2))
     return { at: vec2((at.x + side.x * wide) / ratio() * 2 - 1, (at.y + side.y * wide) * 2 - 1), a: vec4(side, power * share, 1), b: vec4(vec3(mix(tint, pale(), 0.35)), 0), hide: power <= 0 }
   }
   // Six wedges around the spot that was hit, each broken once across.
@@ -1367,7 +1499,7 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip'
     const wedge = mod(k + jEnd, 6)
     const a = (wedge + 0.35 + 0.6 * noise(wedge, seed)) / 6 * TAU
     const way = vec2(cos(a), sin(a) + 0.001)
-    const reach = min((sign(way.x) - e.y) / way.x * h.x, (sign(way.y) - e.z) / way.y * h.y)
+    const reach = min((1 - e.y * sign(way.x)) / max(abs(way.x), 0.001) * h.x, (1 - e.z * sign(way.y)) / max(abs(way.y), 0.001) * h.y)
     const part = outer > 0.5 ? mix(0.3 + 0.35 * noise(wedge + 7, seed), 1, jFar) : (0.3 + 0.35 * noise(wedge + 7, seed)) * jFar
     const spot = vec2(way * min(reach, h.x * 1.6) * part)
     mid = vec2(mid + spot * 0.25)
@@ -1383,8 +1515,8 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip'
   const across = dot(r, vec2(-u.y, u.x)) * cos(spin * t)
   const push = vec2(mid / max(length(mid), 0.004) * (0.1 + 0.16 * noise(n, seed + 4)) + vec2(0, 0.1))
   const at = vec2(from + mid + push * t + u * along + vec2(-u.y, u.x) * across + vec2(0, -0.62 * t * t))
-  const power = smoothstep(1.15, 0.6, t) * step(0.001, t) * smoothstep(0.02, 0.14, abs(cos(spin * t)))
-  return { at: vec2(at.x / ratio() * 2 - 1, at.y * 2 - 1), a: vec4(end, far, power * (0.2 + 0.8 * share), 0.45 * share), b: vec4(tint, spin * t + noise(n, seed + 6)) }
+  const power = smoothstep(1.15, 0.6, t) * (0.42 + 0.58 * smoothstep(0.42, 0.14, t)) * smoothstep(0.02, 0.14, abs(cos(spin * t)))
+  return { at: vec2(at.x / ratio() * 2 - 1, at.y * 2 - 1), a: vec4(end, far, power * (0.2 + 0.8 * share), (0.1 + 0.35 * share) * (outer > 0.5 ? 1 : -1)), b: vec4(tint, spin * t + noise(n, seed + 6)), hide: power <= 0 }
 }, s => {
   if (s.a.w > 1.5) {
     const r = (length(s.a.xy) - 0.85) * 9
@@ -1397,14 +1529,16 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip'
   // A flat piece of the same glass: clear in the middle, bright where it broke, thick on one side; a band of light runs over it as it turns.
   const tint = vec3(s.b.rgb)
   const px = vec2(fwidth(s.a.x), fwidth(s.a.y))
-  const edge = min(min(s.a.x, 1 - s.a.x) / px.x, min(s.a.y, 1 - s.a.y) / px.y)
+  const sides = min(min(s.a.x, 1 - s.a.x) / px.x, min(s.a.y, 1 - s.a.y) / px.y)
+  // The inner ones are triangles: their third edge runs across.
+  const edge = s.a.w > 0 ? sides : min(sides, (s.a.x + s.a.y - 1) / fwidth(s.a.x + s.a.y))
   const rest = (1 - s.a.y) / px.y
   const rim = exp(-abs(edge - 1.2) * 0.9) * 0.22 + exp(-abs(rest - 1.2) * 0.7) * 0.78
   const cut = smoothstep(res.y / 190, res.y / 220, rest)
   const face = abs(cos(s.b.w))
   const run = (s.a.x + s.a.y - 1) * 1.5 - 2.2 * sin(s.b.w)
   const behind = vec3(dye(roomAt(vec2(s.uv.x + 0.012 + 0.01 * cut, s.uv.y + 0.016 - 0.02 * cut))))
-  const light = vec3(behind * (tint * 1.5 + 0.05) + tint * (0.05 + 0.3 * face * face * s.a.x * (1 - cut) + 0.5 * cut * (0.35 + 0.65 * s.a.x) + 0.45 * rim) + pale() * ((exp(-run * run * 40) * 0.5 * (1 - cut) + rim * 0.18 * face + 0.08 * cut) * s.a.w * 2))
+  const light = vec3(behind * (tint * 1.5 + 0.05) + tint * (0.05 + 0.3 * face * face * s.a.x * (1 - cut) + 0.5 * cut * (0.35 + 0.65 * s.a.x) + 0.45 * rim) + pale() * ((exp(-run * run * 40) * 0.5 * (1 - cut) + rim * 0.18 * face + 0.08 * cut) * (abs(s.a.w) * 2.5 - 0.25)))
   const on = s.a.z * smoothstep(0, 1.3, edge)
   return vec4(light * (on / (1 + 0.9 * dot(light, vec3(0.4, 0.4, 0.3)))), on * 0.85)
 })
@@ -1412,7 +1546,7 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip'
 // ---------------------------------------------------------------- what plays
 
 // A thread of light where each orb has been.
-const threads = shapes({ count: 96, instances: 3, cover: 0.075, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const threads = shapes({ count: 96, instances: 3, cover: 0.12, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const n = floor(v / 2)
   const here = game.at(vec2(n, 9 + i))
   const one = game.at(vec2(max(n - 1, 0), 9 + i))
@@ -1425,30 +1559,30 @@ const threads = shapes({ count: 96, instances: 3, cover: 0.075, draw: 'strip', i
   const on = length(vec2(here.xy - two.xy))
   const bent = length(go) / max(from + on, 0.00001) * (n < 0.5 ? 1 : step(0.0008, min(from, on)))
   const side = (mod(v, 2) * 2 - 1) * smoothstep(0.55, 0.95, bent)
-  const wide = (0.08 + 0.36 * left * left) * orbSize() * side
+  const wide = (0.08 + 0.36 * left * left) * orbSize() * here.w * side
   return { at: vec2((here.x - way.y * wide) / ratio() * 2 - 1, (here.y + way.x * wide) * 2 - 1), a: vec4(side, left * here.w * two.w * here.z, 0, 0), b: vec4(lightOf(i), 0) }
 }, s => {
   const y = s.a.x * s.a.x
-  return vec4(s.b.rgb * ((exp(-y * 26) * 0.5 + exp(-y * 5) * 0.1) * (1 - y) * s.a.y * s.a.y * sqrt(s.a.y)), 0)
+  return vec4(s.b.rgb * ((exp(-y * 26) * 0.5 + exp(-y * 5) * 0.1) * (1 - y) * s.a.y * s.a.y * sqrt(max(s.a.y, 0))), 0)
 })
 
-// The three marbles: solid glass with a light inside, and the room upside down in them.
-const orbs = shapes({ count: 4, instances: 3, cover: 0.033, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// The three marbles: solid glass with a light inside, and the room upside down in them. Where the picture flashes too
+// often the light goes down, and they are clear glass for a moment.
+const orbs = shapes({ count: 4, instances: 3, cover: 0.058, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const q = game.at(vec2(i, 1))
-  const last = game.at(vec2(i, 2))
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
-  const big = orbSize() * (last.w > 2.5 && last.w < 3.5 ? smoothstep(0, 0.3, last.z) : 1)
-  return { at: vec2((q.x + side.x * big * 3) / ratio() * 2 - 1, (q.y + side.y * big * 3) * 2 - 1), a: vec4(side * 3, 1 / max(big * res.y, 0.01), 0), b: vec4(q.xy, i, 0) }
+  const big = orbSize() * game.at(vec2(0, 9 + i)).w
+  return { at: vec2((q.x + side.x * big * 3) / ratio() * 2 - 1, (q.y + side.y * big * 3) * 2 - 1), a: vec4(side * 3, 1 / max(big * res.y, 0.01), smoothstep(0.075, 0.04, guard.sample(vec2(q.x / ratio(), q.y), 5).z)), b: vec4(q.xy, i, 0) }
 }, s => {
   const p2 = s.a.xy
-  const r2 = dot(p2, p2)
-  const r = sqrt(r2)
+  const r = length(p2)
+  const r2 = min(r * r, 1)
   const ink = lightOf(s.b.z)
   const ball = smoothstep(1 + s.a.z, 1 - s.a.z, r)
   // Its glow; what is right behind it steps back a little, so that it stands out before the great window.
   const fade = smoothstep(3, 1.2, r)
-  const halo = vec3(ink * (exp(-max(r - 1, 0) * 2.4) * 0.11 * fade))
-  const shade = 0.72 * exp(-max(r - 1, 0) * 1.8) * fade
+  const halo = vec3(ink * (exp(-max(r - 1, 0) * 2.4) * 0.11 * fade * s.a.w))
+  const shade = 0.72 * exp(-max(r - 1, 0) * 2.6) * fade * s.a.w
   if (ball <= 0) {
     return vec4(halo, shade)
   }
@@ -1457,22 +1591,22 @@ const orbs = shapes({ count: 4, instances: 3, cover: 0.033, draw: 'strip', into:
   // The light in its middle; what the glass gathers on the far side; the bright line of its edge.
   const glint = vec2(p2 - vec2(0.42, 0.5))
   const gather = smoothstep(0.4, 0.86, r) * smoothstep(1, 0.9, r) * max(dot(p2, vec2(-0.55, -0.8)), 0)
-  const edge = r2 * r2 * r2 * r2 * r2
-  const light = vec3(seen * ((1.3 - 0.9 * r2) / (1 + 3 * max(seen.x, max(seen.y, seen.z)))) + ink * (exp(-r2 * 24) * 4 + exp(-r2 * 3) * 0.55 + gather * 0.6 + 0.02) + pale() * (edge * (0.12 + 0.5 * max(dot(p2, vec2(0.5, 0.8)), 0)) + exp(-dot(glint, glint) * 60) * 0.7))
-  return vec4(light * ball + halo * (1 - ball), mix(shade, 1, ball))
+  const edge = pow(max(r2, 0.0001), 5)
+  const light = vec3(seen * ((1.3 - 0.9 * r2) / (1 + 3 * max(seen.x, max(seen.y, seen.z))) * s.a.w) + ink * (exp(-r2 * (60 - 36 * s.a.w)) * 4 + (exp(-r2 * 3) * 0.55 + gather * 0.6 + 0.02) * s.a.w) + pale() * (edge * (0.12 + 0.5 * max(dot(p2, vec2(0.5, 0.8)), 0)) + exp(-dot(glint, glint) * 60) * 0.7))
+  return vec4(light * ball + halo * (1 - ball), mix(shade, 0.1 + 0.9 * s.a.w, ball))
 })
 
 // The bar: clear glass with a glowing wire inside, held by two caps of brushed gold.
-const bar = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const bar = shapes({ count: 4, instances: 1, cover: 0.048, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(3, 0))
-  const x = (mod(v, 2) * 2 - 1) * (barSize() + 0.05)
+  const x = (mod(v, 2) * 2 - 1) * (barSize() + 0.034)
   const y = (floor(v / 2) * 2 - 1) * 0.055
   return { at: vec2((me.x + x) / ratio() * 2 - 1, (low() + y) * 2 - 1), a: vec4(x, y, barSize(), shine()), b: vec4(game.at(vec2(4, 0)).xyz, me.x) }
 }, s => {
-  // It bends a hair where it was hit, and swings back.
+  // It gives a hair where it was hit, and comes back softly.
   const hit = s.a.x / s.a.z - s.b.x
   const x = s.a.x
-  const y = s.a.y + 0.005 * exp(-s.b.y * 8) * sin(s.b.y * 22) * exp(-hit * hit * 1.6)
+  const y = s.a.y + 0.002 * s.b.y * 16 * exp(1 - s.b.y * 16 - hit * hit * 6)
   const fine = 0.7 / res.y
   const past = abs(x) - s.a.z + 0.026
   const heat = vec3(mix(warm(), vec3(1, 0.62, 0.26), 0.6) * s.a.w)
@@ -1508,10 +1642,11 @@ const bar = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: s
   const wire = abs(y - 0.0038 * sin(turn)) / sqrt(1 + 3.9 * cos(turn) * cos(turn))
   // The turns in front are bright, those behind are seen through the glow.
   const front = 0.55 + 0.45 * cos(turn)
-  const ends = smoothstep(0, 0.008, -past)
+  const ends = 0.45 + 0.55 * smoothstep(0, 0.008, -past)
   // Every catch sends a pulse of light along it, both ways.
-  const pulse = exp(-pow(abs(abs(hit) - s.b.y * 3) * 4.5, 2) - s.b.y * 3.5) * smoothstep(1, 0.3, s.b.z)
-  const glow = (mix(exp(-wire * wire * 1.6e6) * 3.4 * front + exp(-wire * wire * 2.4e5) * 0.3 * front, melted, smoothstep(0.3, 1, s.b.z)) + near + 0.02 + pulse * (0.15 + 1.2 * exp(-wire * wire * 3e5))) * ends
+  const from = (abs(hit) - s.b.y * 3) * 4.5
+  const pulse = exp(-from * from - s.b.y * 3.5) * smoothstep(1, 0.3, s.b.z)
+  const glow = (mix(exp(-wire * wire * 1.6e6) * 3.4 * front + exp(-wire * wire * 2.4e5) * 0.3 * front, melted, smoothstep(0.3, 1, s.b.z)) + near + 0.02 + pulse * (0.06 + 0.5 * exp(-wire * wire * 3e5))) * ends
   // A thick rod: clear in the middle, dark along its edges.
   const glass = vec3(seen * (0.42 - 0.34 * t * t) + pale() * (line * smoothstep(0, 0.003, -past) + 0.05 * t * t * t * t) + heat * (glow + 0.05 * exp(-(t + 0.7) * (t + 0.7) * 26)))
   return vec4(mix(glass, streak, fast) * body + halo * (1 - body), body * (0.3 + 0.6 * s.a.w))
@@ -1529,7 +1664,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Points, combo, best and level: to the right of the message box, or above its right end where there is no room.
-const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.052, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const beside = (1 - from) * ratio()
   const tall = beside > 0.1 ? min(0.05, beside * 0.24) : 0.022
@@ -1542,7 +1677,7 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
   const x = s.a.x
   const y = s.a.y
   const thick = s.a.z
-  const cool = warm()
+  const gold = warm()
   const big = digit(x / 0.74 + 2, y, now.x, 4)
   const small = digit((x + 1.42) / 0.33, (y + 0.78) / 0.46, now.w, 4) * 0.46
   const level = digit((x - 0.86) / 0.33, (y + 0.78) / 0.46, min(1 + floor(now.x / 50), 99), 2) * 0.46
@@ -1553,7 +1688,7 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
   const bar = smoothstep(thick, -thick, max(abs(y - 1.36) - 0.028, abs(x) - 1.42)) * (0.16 + 0.84 * step(x, now.y * 0.284 - 1.42))
   const halo = exp(-max(big - 0.05, 0) * 15) * 0.3 * (1 + game.at(vec2(1, 0)).w) * smoothstep(-0.2, 0.05, y) * smoothstep(1.2, 0.95, y) * smoothstep(1.48, 1.3, abs(x))
   const plate = smoothstep(1.2, 0.1, length(vec2(x / 2.1, (y - 0.3) / 1.4)))
-  const ink = vec3(vec3(mix(vec3(1, 1, 1), cool, 0.12)) * lit * 0.95 + cool * halo + vec3(0.5, 0.56, 0.66) * thin * 0.75 + cool * (high * 0.9 + bar * 0.8))
+  const ink = vec3(vec3(mix(vec3(1, 1, 1), gold, 0.12)) * lit * 0.95 + gold * halo + vec3(0.5, 0.56, 0.66) * thin * 0.75 + gold * (high * 0.9 + bar * 0.8))
   const full = clamp(lit + thin + high + bar, 0, 1)
   return vec4(ink * (0.55 + 0.45 * full), max(plate * 0.45, full))
 })
@@ -1566,15 +1701,25 @@ const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
   return vec4(vec3(all * smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z)))), 1)
 })
 
-// Light spreads: ever wider and fainter.
-const bloom = buffer({ scale: 0.25, float: 16 }, p => {
+// One level of the bright spots without its squares: four looks that weigh the nine points around.
+const spread = (uv: vec2, k: number): vec3 => {
+  const many = vec2(max(floor(res / pow(2, k)), vec2(1, 1)))
+  const at = vec2(uv * many)
+  const near = vec2(floor(at) + 0.5)
+  const more = vec2(at - near + 0.5)
+  const a = vec2((near + at - 0.5) * 0.5 / many)
+  const b = vec2(a + 0.5 / many)
+  return mix(mix(spark.sample(a, k).rgb, spark.sample(vec2(b.x, a.y), k).rgb, more.x), mix(spark.sample(vec2(a.x, b.y), k).rgb, spark.sample(b, k).rgb, more.x), more.y)
+}
+
+// Light spreads, ever wider and fainter, and lingers for a moment.
+const bloom: Buffer = buffer({ scale: 0.25, float: 16 }, p => {
+  const much = [0.104, 0.186, 0.151, 0.127, 0.109, 0.096, 0.045]
   let sum = vec3(0, 0, 0)
-  for (let k = 0; k < 6; k++) {
-    const w = pow(2, k) / size.y * 3.4
-    const o = vec2(w / ratio(), w)
-    sum = vec3(sum + (spark.sample(vec2(p.uv + o), k).rgb + spark.sample(vec2(p.uv - o), k).rgb + spark.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), k).rgb + spark.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), k).rgb) / (1.35 + k * 0.35))
+  for (let k = 0; k < 7; k++) {
+    sum = vec3(sum + spread(p.uv, k) * much[floor(k)]!)
   }
-  return vec4(sum * 0.07, 1)
+  return vec4(mix(bloom.sample(p.uv).rgb, sum, fresh ? 1 : 1 - exp(-dt * 24)), 1)
 })
 
 // Darker where words have no box of their own: the sidebar and the message box.
@@ -1595,44 +1740,63 @@ const film = (uv: vec2): vec3 => {
 
 // ---------------------------------------------------------------- the guard against flashing
 
+// 1 where the bar or a marble is. They are never held.
+const plays = (uv: vec2): number => {
+  const at = vec2(uv.x * ratio(), uv.y)
+  let far = max(abs(at.x - game.at(vec2(3, 0)).x) - barSize(), abs(at.y - low()) - 0.016)
+  for (let i = 0; i < 3; i++) {
+    far = min(far, length(vec2(at - game.at(vec2(i, 1)).xy)) - orbSize())
+  }
+  return smoothstep(26, 14, far * size.y)
+}
+
+// The usual light of every point: what stood still there last, without the bar and the marbles, so that nothing that
+// flies past leaves a trace in it. w is how bright the point is now.
+const calm: Buffer = buffer({ scale: 0.33, float: 16 }, p => {
+  const now = film(p.uv)
+  const old = calm.sample(p.uv)
+  const bright = dot(now, GLARE)
+  const rest = smoothstep(0.03, 0.005, abs(bright - old.w))
+  const pace = vec3((old.rgb * 1.2 + 0.1) * (dt * (0.5 + 11.5 * rest) * (1 - plays(p.uv))))
+  return vec4(fresh ? now : clamp(now, vec3(old.rgb - pace), vec3(old.rgb + pace)), bright)
+})
+
 // How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
-// three half seconds (one digit each), z whether that is too often, w whether this half second is an odd one.
+// three half seconds (one digit each, and a thousand in the odd ones), z whether that is too often. Where some of a
+// patch does, marbles and splinters are quieter; where much of it does, w says how firmly the picture is held.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
   const old = guard.at(p.cell)
-  // The mean of a few points, as fine sparkle is no flash.
-  const o = vec2(1 / size)
-  const mean = vec3(film(vec2(p.uv - o)) + film(vec2(p.uv + o)) + film(vec2(p.uv.x + o.x, p.uv.y - o.y)) + film(vec2(p.uv.x - o.x, p.uv.y + o.y)))
-  const v = dot(mean, vec3(0.08, 0.1375, 0.055))
+  const v = calm.sample(p.uv).w
   const way = old.y < 0 ? -1 : 1
   const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
   const beat = fract(time * 2)
   const odd = mod(floor(time * 2), 2)
   const kept = floor(max(abs(old.y) - 0.5, 0))
-  const all = abs(old.w - odd) > 0.5 ? mod(kept, 100) * 10 : kept
+  const all = abs(step(999.5, kept) - odd) > 0.5 ? mod(kept, 100) * 10 : mod(kept, 1000)
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.75, 6.25, count), odd)
-})
-
-// Only where a large patch flashes too often, its brightest light is held back for a moment. The picture stays sharp and the dark parts do not change.
-const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
-  const old = calm.sample(p.uv).y
-  const o = vec2(48 / size)
-  const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const want = smoothstep(0.065, 0.12, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.13, here)
-  const held = mix(old, want, 1 - exp(-dt * (want > old ? 60 : 3.5)))
+  const far = vec2(48 / size)
+  const here = (guard.sample(vec2(p.uv.x - far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x - far.x, p.uv.y + far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y + far.y), 3).z) * 0.25
+  // A larger window shows the same flicker on more points, so there it acts earlier.
+  const wide = smoothstep(2100000, 7000000, size.x * size.y)
+  const share = guard.sample(p.uv, 5).z * (1 + 0.5 * wide)
+  const want = smoothstep(0.1, 0.16, share) * smoothstep(0, 0.2, here)
   // The score always stays clear.
   const from = composer.z > 0.1 ? composer.z : 0.8
-  const tall = max(min(0.05, (1 - from) * size.x / size.y * 0.24), 0.01)
-  const score = max(abs(p.uv.x - (from + 1) * 0.5) * size.x / size.y / 1.6, abs(p.uv.y - max((composer.y + composer.w) * 0.5, 0.075) - tall * 0.3) / 1.3) / tall
-  return vec4(held * smoothstep(1, 1.35, score), held, 0, 1)
+  const tall = max(min(0.05, (1 - from) * ratio() * 0.24), 0.01)
+  const score = max(abs(p.uv.x - (from + 1) * 0.5) * ratio() / 1.6, abs(p.uv.y - max((composer.y + composer.w) * 0.5, 0.075) - tall * 0.3) / 1.3) / tall
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(4, 6, count + wide) * (1 - plays(p.uv)), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))) * smoothstep(1, 1.35, score))
 })
 
 export default shader({
   fps: 60,
-  passes: [game, font, grain, pane, nave, room, haze, gem, lamp, beams, stage, back, air, wall, splinters, threads, orbs, bar, hud, spark, bloom, guard, calm, picture(p => {
+  passes: [game, font, grain, pane, nave, room, haze, gem, lamp, beams, halos, stage, air, wall, splinters, threads, orbs, bar, hud, spark, bloom, calm, guard, picture(p => {
     const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 11 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+    // Where a large patch flashes too often, every point keeps near its usual light for a moment. What stands still does not change.
+    const usual = calm.sample(p.uv)
+    const moved = smoothstep(0.01, 0.03, abs(usual.w - dot(usual.rgb, GLARE)))
+    const far = vec3(abs(light - usual.rgb) / vec3(0.04, 0.02, 0.055) * moved * guard.sample(p.uv).w * smoothstep(0, 0.4, guard.sample(p.uv, 1).z))
+    const c = vec3(pow(vec3(max(mix(usual.rgb, light, 1 / max(1, max(far.x, max(far.y, far.z)))), vec3(0.000001, 0.000001, 0.000001))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
     return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
   })],

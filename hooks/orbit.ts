@@ -90,6 +90,7 @@ const ringOf = (kind: number): number => {
 
 // Lengths are measured with the ruler of the world you circle: 1 is a window's height (less in narrow windows). The next world is farther away, so its own ruler is shorter.
 const SMALL = 0.66
+// How high the orbits lie, how fast the craft flies, and how many leaps the view glides in a second.
 const GAP = 0.055
 const SPEED = 0.86
 const GLIDE = 0.25
@@ -102,6 +103,11 @@ const openness = (): number => {
   return clamp((ratio() - 0.7) / 0.8, 0, 1)
 }
 
+// Chance belongs to a world, so it keeps its look for as long as it is seen. After 900 worlds they come round again.
+const fate = (n: number, what: number): number => {
+  return noise(n > 899.5 ? n - 900 : n, what)
+}
+
 // Where the world you circle rests in the window: left of the middle, but with its whole orbit in sight.
 const home = (): vec2 => {
   return vec2(max((composer.z > 0.1 ? (composer.x + composer.z) * 0.5 : 0.56) - 0.1 - 0.095 * openness(), 0.02 + 0.36 * ruler() / ratio()), 0.375)
@@ -110,12 +116,12 @@ const home = (): vec2 => {
 // From world n to the next one.
 const leap = (n: number): vec2 => {
   const h = home()
-  return vec2((0.73 + 0.12 * openness() - h.x) * ratio() / ruler() + (noise(n, 3) - 0.5) * 0.06, (0.72 - h.y) / ruler() + (noise(n, 4) - 0.5) * 0.13)
+  return vec2((0.73 + 0.12 * openness() - h.x) * ratio() / ruler() + (fate(n, 3) - 0.5) * 0.06, (0.72 - h.y) / ruler() + (fate(n, 4) - 0.5) * 0.13)
 }
 
 // Radius and reach of world n. Later worlds are smaller and harder to catch.
 const girth = (n: number): number => {
-  return 0.24 + 0.035 * noise(n, 5) - min(n, 120) * 0.0006
+  return 0.24 + 0.035 * fate(n, 5) - min(n, 120) * 0.0006
 }
 
 const reach = (n: number): number => {
@@ -126,12 +132,12 @@ const reach = (n: number): number => {
 const rollOf = (n: number): number => {
   const from = leap(n - 1)
   const to = leap(n)
-  return (noise(n, 22) - 0.5) * 0.08 - atan(from.y + to.y, from.x + to.x)
+  return (fate(n, 22) - 0.5) * 0.08 - atan(from.y + to.y, from.x + to.x)
 }
 
 // How far one of its poles leans to us; more with rings, so that they open.
 const tipOf = (n: number): number => {
-  return (ringOf(max(mod(n, 10), 0)) < -0.5 ? 0.12 + noise(n, 21) * 0.2 : 0.22 + noise(n, 21) * 0.19) * (noise(n, 23) < 0.35 ? -1 : 1)
+  return (ringOf(max(mod(n, 10), 0)) < -0.5 ? 0.12 + fate(n, 21) * 0.2 : 0.22 + fate(n, 21) * 0.19) * (fate(n, 23) < 0.35 ? -1 : 1)
 }
 
 const clicked = (): number => {
@@ -154,10 +160,10 @@ const watched = (): number => {
   return on
 }
 
-// Row 0: 0 points, combo, combo time, best. 1 light, hurt, glow, joy. 2 the craft: place xy, angle, 1 in flight.
+// Row 0: 0 points, combo, nothing, best. 1 light, hurt, glow, joy. 2 the craft: place xy, angle, 1 in flight.
 //        3 speed xy (on an orbit: outward and turning), world, way round. 4 what happened last, how long ago, waiting or flying time, width of the orbit (in flight: how far the shot is off, 1 is just within reach).
-//        5 the view: shift xy, zoom (as a logarithm), how well the craft is seen. 6 speed of the view. 7 the whole journey xy, how well the world you left is still seen (it dissolves with the next leap). 8 how far three worlds have rolled.
-// Row 1: where the craft was in the last 64 frames.
+//        5 the view: shift xy, zoom (as a logarithm), how well the craft is seen. 6 speed of the view, and how far the nose of the craft has still to turn. 7 the whole journey xy, how well the world you left is still seen (it dissolves with the next leap), and how well the farthest one is seen already (from 1 to 2; below zero while the world you left is still the third one in sight). 8 how far three worlds have rolled (world n is number n mod 3), and how much the view has hurried lately (0 to 1).
+// Row 1: where in the window its engine was in the last 64 frames, and how well it was seen.
 // Events: 1 caught, 2 caught well, 3 lost, 4 waited too long.
 const flight = (cell: number): vec4 => {
   const me = game.at(vec2(2, 0))
@@ -168,7 +174,7 @@ const flight = (cell: number): vec4 => {
   const trip = game.at(vec2(7, 0))
   const n = go.z
   if (go.w * go.w < 0.5) {
-    return cell < 2.5 ? vec4(0.3, 0, 0, 0) : cell < 3.5 ? vec4(0, 0, 0, 1) : cell < 4.5 ? vec4(0, 9, 0, 0.36) : cell < 5.5 ? vec4(0, 0, 0.05, 0) : vec4(0, 0, 0, 0)
+    return cell < 2.5 ? vec4(0.3, 0, 0, 0) : cell < 3.5 ? vec4(0, 0, 0, 1) : cell < 4.5 ? vec4(0, 9, 0, 0.36) : cell < 5.5 ? vec4(0, 0, 0.05, 0) : vec4(0, 0, 0, cell < 6.5 ? 0 : 2)
   }
   const lap = 2.1 + hard() * 2.4
   const limit = 9 - hard() * 5.5
@@ -186,9 +192,12 @@ const flight = (cell: number): vec4 => {
   let shift = vec2(eye.xy)
   let zoom = eye.z
   let pan = vec3(drift.xyz)
+  let turn = drift.w * exp(-dt * 9)
   let shown = eye.w
   let gone = vec2(trip.xy)
   let last = trip.z
+  let third = role(2)
+  let dawn = third > 0 && trip.w < 0 ? 1 : min(abs(trip.w) + dt * 2.5, 2)
   if (flying < 0.5) {
     // On an orbit: the width settles softly, the turning speeds up to its pace.
     const goal = girth(n) + GAP
@@ -206,7 +215,7 @@ const flight = (cell: number): vec4 => {
     if (max(clicked(), step(watched(), 0.5) * ready) > 0.5 && wait > 0.12) {
       flying = 1
       wait = 0
-      wide = off / (reach(n + 1) * SMALL)
+      wide = dot(to, along) > 0 ? off / (reach(n + 1) * SMALL) : 9
       move = vec2(along * SPEED)
     } else if (wait > limit) {
       event = 4
@@ -216,9 +225,10 @@ const flight = (cell: number): vec4 => {
   } else {
     // In flight. A good shot is led into the orbit of the next world so that it meets it at a tangent; a poor one feels only a gentle pull.
     at = vec2(at + move * dt)
-    last = max(last - dt * 1.7, 0)
     const to = vec2(w - at)
     const far = length(to)
+    // The world you left is gone when the next one catches the craft.
+    last = max(min(last, max(far - reach(n + 1) * SMALL, 0) * 1.6), last - dt * 5)
     const speed = max(length(move), 0.01)
     const u = vec2(move / speed)
     const sense = to.x * u.y - to.y * u.x > 0 ? -1 : 1
@@ -231,7 +241,7 @@ const flight = (cell: number): vec4 => {
     }
     shown = shown * exp(-dt * 5 * step(1.05, wait))
     if (far < reach(n + 1) * SMALL) {
-      const q = vec2(to / -SMALL)
+      const near = vec2(to / -SMALL)
       const swift = vec2(move / SMALL)
       const r = far / SMALL
       const scale = exp(zoom)
@@ -239,17 +249,22 @@ const flight = (cell: number): vec4 => {
       age = 0
       wait = 0
       flying = 0
-      world = mod(n + 1, 900)
+      // Only the first worlds shrink from one to the next: so world 1080 can be number 180 again.
+      world = n > 1078.5 ? 180 : n + 1
       wide = r
-      angle = atan(q.y, q.x)
-      circling = q.x * swift.y - q.y * swift.x > 0 ? 1 : -1
-      move = vec2(dot(q, swift) / r, (q.x * swift.y - q.y * swift.x) / (r * r))
-      at = vec2(q)
+      angle = atan(near.y, near.x)
+      circling = near.x * swift.y - near.y * swift.x > 0 ? 1 : -1
+      // The nose does not jump: it turns into the new orbit.
+      turn = mod(turn + atan(move.y, move.x) - angle - circling * 1.5707963 + 3.14159265, TAU) - 3.14159265
+      move = vec2(dot(near, swift) / r, (near.x * swift.y - near.y * swift.x) / (r * r))
+      at = vec2(near)
       shift = vec2(shift + w * scale)
       pan = vec3(pan.xy + w * scale * pan.z, pan.z)
       zoom = zoom + log(SMALL)
       gone = vec2(gone + w)
       last = 1
+      dawn = third < 0 ? 1 : dawn
+      third = -1
     } else if (wait > 1.6) {
       event = 3
       age = 0
@@ -259,6 +274,7 @@ const flight = (cell: number): vec4 => {
       wide = girth(n) + GAP * 2.4
       move = vec2(0, circling * lap * 0.4)
       shown = 0
+      turn = 0
     }
   }
   // The view follows like a heavy camera on rails: it gathers way with the craft, glides evenly and settles softly. After a poor shot it waits to see.
@@ -268,55 +284,88 @@ const flight = (cell: number): vec4 => {
   // Seas and clouds are the richest sight of all, so they come and go more slowly.
   const next = mod(world + flying, 10)
   const even = (GLIDE + 0.03 * hard()) * (next < 0.5 ? 0.6 : next < 1.5 ? 0.82 : 1)
-  const pace = min(rest * 1.8, even * length(w) * (1 + 2 * smoothstep(1.4, 2.6, rest / length(w))))
+  // A quick pilot leaps on before the view has come along: when it is more than a leap behind, it hurries, at last almost as fast as the craft flies.
+  const late = smoothstep(1.2, 2, left.z / log(SMALL))
+  const pace = min(rest * 1.8, mix(even * length(w), SPEED * 0.9, late))
   pan = vec3(mix(pan, vec3(left * (-pace / rest)), 1 - exp(-dt * 4)))
   const view = vec3(vec3(shift, zoom) + pan * dt)
-  return cell < 2.5 ? vec4(at, angle, flying) : cell < 3.5 ? vec4(move, world, circling) : cell < 4.5 ? vec4(event, age, wait, wide) : cell < 5.5 ? vec4(view, shown) : cell < 6.5 ? vec4(pan, 0) : vec4(gone, last, 0)
+  return cell < 2.5 ? vec4(at, angle, flying) : cell < 3.5 ? vec4(move, world, circling) : cell < 4.5 ? vec4(event, age, wait, wide) : cell < 5.5 ? vec4(view, shown) : cell < 6.5 ? vec4(pan, turn) : vec4(gone, last, dawn * sign(third))
 }
 
-// The places in the row of three worlds: yours, the next, and the one you left; once that one is out of sight, the one after the next.
+// The three worlds in sight, seen from the craft: yours (0), the next (1), and the one you left (-1); once that one is out of the window, the one after the next (2).
 const role = (i: number): number => {
-  const n = game.at(vec2(3, 0)).z
-  const j = mod(i - n, 3)
-  if (j < 1.5) {
-    return j
+  if (i < 1.5) {
+    return i
   }
+  const n = game.at(vec2(3, 0)).z
   const old = slot(-1)
   const at = seen(old.x, old.y)
   const big = girth(n - 1) * old.z * exp(game.at(vec2(5, 0)).z) * ruler() * (ringOf(max(mod(n - 1, 10), 0)) < -0.5 ? 1.1 : 2.4)
   return n < 0.5 || game.at(vec2(7, 0)).z <= 0 || at.x * ratio() + big < 0 || at.y + big < 0 ? 2 : -1
 }
 
+// How fast a world glides along its bands, in window heights a second.
+const glide = (j: number): number => {
+  const drift = game.at(vec2(6, 0))
+  const at = slot(j)
+  const run = vec2(at.xy * (exp(game.at(vec2(5, 0)).z) * drift.z) + drift.xy)
+  const roll = rollOf(game.at(vec2(3, 0)).z + j)
+  return (run.x * cos(roll) - run.y * sin(roll)) * ruler()
+}
+
+// The radius of a world in the window, in window heights.
+const bigness = (j: number): number => {
+  return girth(game.at(vec2(3, 0)).z + j) * slot(j).z * exp(game.at(vec2(5, 0)).z) * ruler()
+}
+
 // While the view glides, every world rolls like a ball on a table, only a little faster: so all over the disc its ground nearly stands still in the window, and the eye can follow it.
+const ROLL = 1.1
+
 const rolling = (): vec4 => {
   const spin = game.at(vec2(8, 0))
-  const drift = game.at(vec2(6, 0))
-  const scale = exp(game.at(vec2(5, 0)).z)
+  const n = game.at(vec2(3, 0)).z
   let turn = vec3(0, 0, 0)
   for (let i = 0; i < 3; i++) {
-    const j = role(i)
-    const n = game.at(vec2(3, 0)).z + j
-    const at = slot(j)
-    const run = vec2(at.xy * (scale * drift.z) + drift.xy)
-    const roll = rollOf(n)
-    const pace = 1.25 * (run.x * cos(roll) - run.y * sin(roll)) / (girth(n) * at.z * scale * cos(tipOf(n)) * 3.14159265)
+    const j = role(mod(i - n, 3))
+    const pace = ROLL * glide(j) / (bigness(j) * cos(tipOf(n + j)) * 3.14159265)
     turn = vec3(turn + vec3(i < 0.5 ? pace : 0, i > 0.5 && i < 1.5 ? pace : 0, i > 1.5 ? pace : 0))
   }
-  return vec4(fract(vec3(spin.xyz + turn * dt)), 0)
+  return vec4(fract(vec3(spin.xyz + turn * dt)), mix(spin.w, smoothstep(0.4, 0.5, length(game.at(vec2(6, 0)).xy)), 1 - exp(-dt * 2.5)))
+}
+
+// Where the nose of the craft points, and half the span of its wings in window heights.
+const heading = (): number => {
+  const me = game.at(vec2(2, 0))
+  const go = game.at(vec2(3, 0))
+  return (me.w > 0.5 ? atan(go.y, go.x) : me.z + 1.5707963 * go.w) + game.at(vec2(6, 0)).w
+}
+
+const span = (): number => {
+  return 0.066 * (0.3 + 0.7 * ruler())
+}
+
+// The place of its engine in the window.
+const engine = (): vec2 => {
+  const me = game.at(vec2(2, 0))
+  const at = seen(me.x, me.y)
+  const c = cos(heading()) * span()
+  const n = sin(heading()) * span()
+  return vec2(at.x - (c * 0.344 + n * 0.06) / ratio(), at.y - n * 0.344 + c * 0.06)
 }
 
 const wake = (cell: number): vec4 => {
-  const me = game.at(vec2(2, 0))
-  const e = game.at(vec2(4, 0))
+  const eye = game.at(vec2(5, 0))
   if (cell < 0.5) {
-    return vec4(me.xy, game.at(vec2(5, 0)).w, me.w)
+    return vec4(engine(), eye.w, 0)
   }
+  const e = game.at(vec2(4, 0))
   const old = game.at(vec2(cell - 1, 1))
-  if (e.y <= 0) {
-    // A new world: from now on its ruler counts.
-    return e.x < 2.5 ? vec4((old.xy - leap(game.at(vec2(3, 0)).z - 1)) / SMALL, old.zw) : vec4(old.xy, e.x < 3.5 ? 0 : old.z, old.w)
-  }
-  return old
+  // This light stays where it is in the window; only when the view hurries it goes along with the worlds, else it would curl up behind the craft.
+  const rush = game.at(vec2(8, 0)).w
+  const wide = vec2(ruler() / ratio(), ruler())
+  const drift = game.at(vec2(6, 0))
+  const at = vec2(old.xy + (((old.xy - home()) / wide - eye.xy) * drift.z + drift.xy) * wide * (dt * rush))
+  return vec4(at, e.y <= 0 && e.x > 2.5 && e.x < 3.5 ? 0 : old.z, 0)
 }
 
 const game: Buffer = buffer({ size: [64, 2], float: 32, filter: 'nearest' }, p => {
@@ -337,7 +386,7 @@ const game: Buffer = buffer({ size: [64, 2], float: 32, filter: 'nearest' }, p =
   let hurt = 0
   let joy = 0
   let glow = 0
-  if (e.y <= 0) {
+  if (e.y <= 0 && e.x > 0.5) {
     if (e.x > 2.5) {
       points = max(points - 10, 0)
       combo = 0
@@ -668,7 +717,7 @@ const frozen = (q: vec3, e: vec3, n: vec3, lon: number, lat: number): vec4 => {
   const net = plates(vec3((q + vec3(w.x, w.y, w.x) * 0.1) * 11), vec3(e * 11), vec3(n * 11))
   const holes = pits(q, e, n, 15, 3.3, 0.1)
   const broken = smoothstep(0.46, 0.56, region.x)
-  let slope = vec2(rough.yz * 0.024 + holes.yz + net.zw * climb(net.x, 0.12).y * 0.0014 * broken)
+  let slope = vec2(rough.yz * 0.019 + holes.yz + net.zw * climb(net.x, 0.12).y * 0.0014 * broken)
   let stain = exp(net.x * -22) * broken * 0.2
   let groove = 0
   for (let i = 0; i < 48; i++) {
@@ -787,17 +836,23 @@ const veiled = (lon: number, lat: number): vec4 => {
   return vec4(clamp(bands + (streak.y - 0.5) * 0.16, 0, 1), cirrus, clamp(max(puffs, haze), 0, 1), clamp(homes * 2, 0, 1))
 }
 
-const TILE = 1024
+// A map holds four skins, and each skin has a rim that repeats its other side.
+const TILE = 960
 const RIM = 12
 
-// Which of the four skins of a map a texel belongs to (z), and its place on the ball: longitude x (half a turn), latitude y. Each skin has a rim that repeats its other side.
+// Which of the four skins of a map a texel belongs to (z), and its place on the ball: longitude x (half a turn), latitude y.
 const plot = (pixel: vec2): vec3 => {
   const g = vec2(pixel / TILE)
   const s = vec2((fract(g) * TILE - RIM) / (TILE - RIM * 2))
   return vec3(s.x * 3.14159265, (clamp(s.y, 0.001, 0.999) - 0.5) * 3.14159265, floor(g.x) + floor(g.y) * 2)
 }
 
-const lands = buffer({ size: [2048, 2048], once: true }, p => {
+// From a place on a skin, 0 to 1, to its place on the map.
+const mapped = (x: number): number => {
+  return (x * (TILE - RIM * 2) + RIM) / (TILE * 2)
+}
+
+const lands = buffer({ size: [TILE * 2, TILE * 2], once: true }, p => {
   const at = plot(p.pixel)
   const q = spindle(at.x, at.y)
   const e = eastward(at.x)
@@ -814,7 +869,7 @@ const lands = buffer({ size: [2048, 2048], once: true }, p => {
   return burning(q, e, n)
 })
 
-const skies = buffer({ size: [2048, 2048], once: true }, p => {
+const skies = buffer({ size: [TILE * 2, TILE * 2], once: true }, p => {
   const at = plot(p.pixel)
   if (at.z < 0.5) {
     return gassy(at.x, at.y)
@@ -829,6 +884,30 @@ const skies = buffer({ size: [2048, 2048], once: true }, p => {
     return frozen(q, e, n, at.x, at.y)
   }
   return alive(q, e, n)
+})
+
+// The skins once more, eight side by side, smeared along the way the ground runs: first a little, then a lot (this many half turns to each side). Tone, mask and lean as before, but an earth-like world has its clouds and its lights in place of the lean.
+// Ground that slides by too fast for the eye shows these, as in a photograph taken from a moving ship.
+const LITTLE = 0.045
+const LOT = 0.16
+
+const smeared = buffer({ size: [1024, 512], once: true }, p => {
+  const t = floor(p.cell.x / 128)
+  const x = mod(p.cell.x, 128)
+  const u = x < 96 ? (x - 1.5) / 92 : (x - 97.5) / 28
+  const v = mapped(p.uv.y)
+  const row = mod(t, 4) < 1.5 ? 0 : 0.5
+  let sum = vec4(0, 0, 0, 0)
+  for (let i = 0; i < 24; i++) {
+    const k = (i + 0.5) / 12 - 1
+    const w = mapped(fract(u + k * (x < 96 ? LITTLE : LOT)))
+    const at = vec2(mod(t, 2) * 0.5 + w, row + v)
+    const ground = lands.sample(at)
+    const sky = skies.sample(t < 0.5 ? vec2(0.5 + w, v) : at)
+    sum = vec4(sum + (t < 0.5 ? vec4(ground.xy, sky.zw) : t < 3.5 ? ground : sky) * ((1 - k * k) / 16))
+  }
+  // A smeared glow looks brighter than the thin lines it is made of, so it is dimmed.
+  return vec4(sum.x, sum.y * (mod(t, 4) > 2.5 ? 0.7 : 1), sum.zw)
 })
 
 // ---------------------------------------------------------------- air, rings, night
@@ -879,9 +958,7 @@ const FINE = 165
 
 // The rings, from the inner edge to the outer one: how dense x, how bright y; and their grooves: the wider ones z, the finest w (0.5 is none).
 // Many hair-fine grooves over calm, broad tones: so a ring stays rich close up and quiet when it glides by.
-const grooves = buffer({ size: [1024, 4], once: true }, p => {
-  const x = p.uv.x
-  const row = p.cell.y
+const groove = (x: number, row: number): vec4 => {
   const r = x * 1.15 + 1.2
   const slow = strand(x * 9, 28 + row) - 0.5
   const mid = strand(x * COARSE * 2, 20 + row)
@@ -901,6 +978,62 @@ const grooves = buffer({ size: [1024, 4], once: true }, p => {
   }
   // Wide and dusty.
   return vec4(clamp((0.45 + slow * 0.16) * smoothstep(0.02, 0.4, x) * smoothstep(1, 0.6, x), 0, 1), 0.48, mid, fine)
+}
+
+const stroke = (x: number, y: number, ax: number, ay: number, bx: number, by: number): number => {
+  const ux = bx - ax
+  const uy = by - ay
+  const t = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy), 0, 1)
+  return length(vec2(x - ax - ux * t, y - ay - uy * t))
+}
+
+// Part of a ring, from one angle to another, in turns.
+const arc = (x: number, y: number, r: number, from: number, to: number): number => {
+  const a = mod(atan(y, x) / TAU - from, 1)
+  if (a <= to - from) {
+    return abs(length(vec2(x, y)) - r)
+  }
+  return min(length(vec2(x - r * cos(from * TAU), y - r * sin(from * TAU))), length(vec2(x - r * cos(to * TAU), y - r * sin(to * TAU))))
+}
+
+const glyph = (n: number, x: number, y: number): number => {
+  if (n < 0.5) {
+    return abs(length(vec2(x, max(abs(y) - 0.2, 0))) - 0.28)
+  }
+  if (n < 1.5) {
+    return min(stroke(x, y, 0.06, -0.48, 0.06, 0.48), stroke(x, y, 0.06, 0.48, -0.16, 0.32))
+  }
+  if (n < 2.5) {
+    return min(arc(x, y - 0.21, 0.27, -0.11, 0.46), min(stroke(x, y, 0.21, 0.04, -0.27, -0.48), stroke(x, y, -0.27, -0.48, 0.28, -0.48)))
+  }
+  if (n < 3.5) {
+    return min(arc(x, y - 0.24, 0.24, -0.25, 0.42), arc(x, y + 0.22, 0.26, -0.42, 0.25))
+  }
+  if (n < 4.5) {
+    return min(stroke(x, y, 0.1, 0.48, -0.3, -0.2), min(stroke(x, y, -0.3, -0.2, 0.32, -0.2), stroke(x, y, 0.14, 0.1, 0.14, -0.48)))
+  }
+  if (n < 5.5) {
+    return min(arc(x, y + 0.19, 0.29, -0.4, 0.34), min(stroke(x, y, -0.17, 0.48, 0.24, 0.48), stroke(x, y, -0.17, 0.48, -0.2, 0.04)))
+  }
+  if (n < 6.5) {
+    return min(abs(length(vec2(x, y + 0.2)) - 0.28), stroke(x, y, -0.25, -0.08, 0.1, 0.48))
+  }
+  if (n < 7.5) {
+    return min(stroke(x, y, -0.28, 0.48, 0.28, 0.48), stroke(x, y, 0.28, 0.48, -0.1, -0.48))
+  }
+  if (n < 8.5) {
+    return min(abs(length(vec2(x, y - 0.26)) - 0.22), abs(length(vec2(x, y + 0.22)) - 0.26))
+  }
+  return min(abs(length(vec2(x, y - 0.2)) - 0.28), stroke(x, y, 0.25, 0.08, -0.1, -0.48))
+}
+
+// Small drawings: ten digits, as distances to their lines, and in the last four rows the rings.
+const etched = buffer({ size: [1024, 100], once: true }, p => {
+  if (p.cell.y > 95.5) {
+    return groove(p.uv.x, p.cell.y - 96)
+  }
+  const n = floor(p.uv.x * 10)
+  return vec4(glyph(n, (fract(p.uv.x * 10) - 0.5) * 1.05, (p.pixel.y / 96 - 0.5) * 1.4), 0, 0, 1)
 })
 
 // Soft noise on a plane: four kinds at once.
@@ -933,7 +1066,7 @@ const smoke = (x: number, y: number, turns: number): vec4 => {
 
 // Five skies, painted once: two on each sheet, one above the other. x to the right (0 to 1.78) and y up (0 to 1), as in a wide window.
 // For each a soft body and bright details (as roots): 0 a wall of dust with glowing edges, 1 the bright band of our galaxy, 2 the torn shell of a star that burst, 3 silk veils, 4 a spiral galaxy (its heart and its haze lie beside it).
-const night = buffer({ size: [1536, 2048], once: true }, p => {
+const night = buffer({ size: [1280, 1704], once: true }, p => {
   const sheet = floor(p.uv.y * 3)
   const x = p.uv.x * 1.7778
   const y = (p.uv.y * 3 - sheet - 0.004) / 0.992
@@ -995,16 +1128,14 @@ const travel = (): vec2 => {
   return vec2(game.at(vec2(7, 0)).xy - game.at(vec2(5, 0)).xy)
 }
 
-// The painted sky number n at a place of the window: its colours, laid over the dark. Narrow windows show the right part of it.
-const painted = (n: number, uv: vec2): vec3 => {
+// A painted sky at a place of the window: how much of each colour it takes, mist x, fire y and daylight z. Narrow windows show the right part of it. what: its sheet, whether it is the second one there, whether it is the spiral galaxy.
+const painted = (what: vec4, uv: vec2): vec3 => {
   const x = 1 - (1 - uv.x) * min(ratio() / 1.7778, 1)
-  const t = vec4(night.sample(vec2(x, (floor(clamp(n, 0, 4) / 2) + 0.004 + uv.y * 0.992) / 3)))
+  const t = vec4(night.sample(vec2(x, what.x + uv.y * 0.992 / 3)))
   const paint = vec4(t * t)
-  const body = mod(n, 2) > 0.5 ? paint.z : paint.x
-  const rim = mod(n, 2) > 0.5 ? paint.w : paint.y
-  const pearl = vec3(day() * 0.6 + 0.4)
-  const extra = vec3(n > 3.5 ? vec3(pearl * paint.z + mist() * (paint.w * 0.12 * smoothstep(0.7, 1.1, uv.x + uv.y * 0.3))) : vec3(0, 0, 0))
-  return vec3(mist() * (body * (0.4 + 0.9 * body)) + fire() * (rim * 0.75) + pearl * (rim * rim * 0.25) + extra)
+  const body = mix(paint.x, paint.z, what.y)
+  const rim = mix(paint.y, paint.w, what.y)
+  return vec3(body * (0.4 + 0.9 * body) + paint.w * 0.12 * smoothstep(0.7, 1.1, uv.x + uv.y * 0.3) * what.z, rim * 0.75, rim * rim * 0.25 + paint.z * what.z)
 }
 
 // Behind the words the sky is calm and dark; its glow lies to the right, around the next world, and along the top.
@@ -1013,8 +1144,9 @@ const spread = (uv: vec2): number => {
 }
 
 const stage = buffer({ float: 16 }, p => {
-  const n = mod(game.at(vec2(1, 0)).x, 5)
-  const glow = vec3(mix(painted(floor(n), p.uv), painted(mod(floor(n) + 1, 5), p.uv), smoothstep(0, 1, fract(n))) * spread(p.uv))
+  const now = sight.at(vec2(45, 0))
+  const paint = vec3(mix(painted(now, p.uv), painted(sight.at(vec2(46, 0)), p.uv), now.w) * spread(p.uv))
+  const glow = vec3(mist() * paint.x + fire() * paint.y + (day() * 0.6 + 0.4) * paint.z)
   // Single faint stars, more of them where the sky glows.
   const c = vec3(fract(vec3(p.cell.x, p.cell.y, p.cell.x) * 0.1031))
   const d = vec3(c + dot(c, vec3(c.yzx + 33.33)))
@@ -1025,7 +1157,7 @@ const stage = buffer({ float: 16 }, p => {
 })
 
 // Near stars, in two layers that slide at their own pace.
-const stars = shapes({ count: 4, instances: 620, cover: 0.107, draw: 'strip', into: stage, blend: 'add' }, (v, i) => {
+const stars = shapes({ count: 4, instances: 620, cover: 0.109, draw: 'strip', into: stage, blend: 'add' }, (v, i) => {
   const go = travel()
   const near = 0.035 + 0.03 * mod(i, 2)
   const at = vec2(fract(noise(i, 1) - go.x * near / ratio()), fract(noise(i, 2) - go.y * near))
@@ -1047,9 +1179,70 @@ const skinOf = (kind: number): number => {
   return row[kind]!
 }
 
-// What the painters must know of three worlds, worked out once a frame. Every world keeps its place in the row for as long as it is seen: yours, the next, and the one you left (or the one after the next). Six cells for each:
-// 0 place xy in the window, radius in window heights, kind. 1 cosine and sine of its roll and of its tip. 2 the star seen from there (to its side, along its axis, to its front) and its spin. 3 hue, which of the eight skins it wears, glow, how well it is seen. 4 its moon: place xyz and radius, measured in radii of the world. 5 the star seen from our side, and how many texels its unrolled face is wide.
-const sight = buffer({ size: [24, 1], float: 32, filter: 'nearest' }, p => {
+// How long the shutter is open, in seconds, when the ruler has 1000 points. In a larger picture more points change together, so there it is open for longer.
+const SHUTTER = 0.053
+
+// The colours of a kind of world: 0 to 3 its ground from low tone to high (w is where the next colour begins; the hue differs from world to world), 4 what its mask paints, 5 its air and how strong that is.
+const tint = (kind: number, what: number, hue: number): vec4 => {
+  const one = [vec4(0.006, 0.02, 0.055, 0.47), vec4(0.42, 0.27, 0.14, 0.3), vec4(0.006, 0.006, 0.007, 0.35), vec4(0.1, 0.2, 0.3, 0.3), vec4(0.2, 0.095, 0.045, 0.3), vec4(0.045, 0.028, 0.026, 0.3), vec4(0.005, 0.013, 0.019, 0.32), vec4(0.012, 0.05, 0.17, 0.35), vec4(0.3, 0.27, 0.29, 0.35), vec4(0.068, 0.064, 0.062, 0.35)]
+  const two = [vec4(0.02, 0.11, 0.14, 0.51), vec4(0.62, 0.45, 0.26, 0.62), vec4(0.029, 0.026, 0.026, 0.7), vec4(0.34, 0.46, 0.55, 0.62), vec4(0.45, 0.26, 0.14, 0.55), vec4(0.2, 0.082, 0.038, 0.62), vec4(0.017, 0.042, 0.039, 0.65), vec4(0.03, 0.12, 0.33, 0.65), vec4(0.5, 0.46, 0.48, 0.7), vec4(0.172, 0.165, 0.157, 0.65)]
+  const three = [vec3(0.06, 0.08, 0.028), vec3(0.8, 0.64, 0.43), vec3(0.084, 0.07, 0.06), vec3(0.56, 0.63, 0.68), vec3(0.72, 0.55, 0.38), vec3(0.42, 0.185, 0.08), vec3(0.056, 0.074, 0.058), vec3(0.075, 0.24, 0.5), vec3(0.7, 0.66, 0.67), vec3(0.26, 0.248, 0.237)]
+  const four = [vec3(0.34, 0.27, 0.19), vec3(0.92, 0.83, 0.67), vec3(0.3, 0.215, 0.14), vec3(0.72, 0.75, 0.77), vec3(0.9, 0.82, 0.69), vec3(0.64, 0.36, 0.18), vec3(0.17, 0.165, 0.14), vec3(0.22, 0.45, 0.65), vec3(0.86, 0.83, 0.82), vec3(0.42, 0.405, 0.39)]
+  const mask = [vec3(0.4, 0.27, 0.15), vec3(0.62, 0.62, 0.58), vec3(1, 0.24, 0.04), vec3(0.3, 0.15, 0.08), vec3(0.46, 0.15, 0.07), vec3(0.86, 0.84, 0.8), vec3(0.2, 0.95, 0.75), vec3(0.8, 0.88, 0.94), vec3(0.8, 0.77, 0.78), vec3(0.56, 0.55, 0.54)]
+  const breath = [vec4(0.5, 0.75, 1, 1), vec4(1, 0.8, 0.55, 0.42), vec4(1, 0.45, 0.25, 0.35), vec4(0.6, 0.8, 1, 0.16), vec4(0.85, 0.85, 0.95, 0.42), vec4(1, 0.72, 0.5, 0.34), vec4(0.5, 0.85, 0.8, 0.6), vec4(0.5, 0.78, 1, 0.75), vec4(0.95, 0.85, 0.9, 0.8), vec4(0, 0, 0, 0)]
+  if (what > 3.5) {
+    return what < 4.5 ? vec4(mask[kind]!, 1) : breath[kind]!
+  }
+  const c = vec4(what < 0.5 ? one[kind]! : what < 1.5 ? two[kind]! : vec4(what < 2.5 ? three[kind]! : four[kind]!, 1))
+  return vec4(mix(c.rgb, c.brg, hue), c.w)
+}
+
+// The side of each world that we see lies unrolled on one sheet: yours, the next one, which is smaller, and the third, side by side. So many texels are they across, and all of them up.
+const WIDE = 576
+const LESS = 424
+const TALL = 720
+const SHEET = WIDE * 2 + LESS
+
+const middle = (j: number): number => {
+  return j < 0.5 ? WIDE * 0.5 : j < 1.5 ? WIDE + LESS * 0.5 : WIDE * 1.5 + LESS
+}
+
+// So many texels are 2.02 radii of a world: about as many as there are points in the window. A small world uses only the middle of its place.
+const breadth = (big: number, j: number): number => {
+  return clamp(big * 2216, 64, j > 0.5 && j < 1.5 ? LESS : WIDE)
+}
+
+// The latitudes on the sheet: from a little above one pole, over the other one that leans to us, and down its far side. The rows lie closest around the middle one, where we look straight at the ground.
+const MIDST = 0.395
+const CLOSE = 0.5
+const ENDS = 0.75316
+
+const rowOf = (over: number): number => {
+  return 0.5 + atan((over - MIDST) * CLOSE, 1) * 0.5 / ENDS
+}
+
+// What the painters must know, worked out once a frame. First the three worlds in sight: yours, then the next, then the third one. Six cells for each:
+// 0 place xy in the window, radius in window heights, kind. 1 cosine and sine of its roll and of its tip. 2 the star seen from there (to its side, along its axis, to its front) and its spin. 3 hue, which of the eight skins it wears, glow, how well it is seen. 4 its moon in the same three ways, and its radius, measured in radii of the world. 5 the star seen from our side, and how far it glides along its bands while the shutter is open.
+// 18 to 23 the six colours of this region. 24 to 41 six colours for each of the worlds. 42 to 44 how a place of the window leads to their faces: x across, y up and a start make the place across the sheet, w is how much of it one window height takes there. 45 and 46 the two skies: which sheet, whether the second one on it, whether the spiral galaxy, and how far the second sky has replaced the first.
+const sight = buffer({ size: [47, 1], float: 32, filter: 'nearest' }, p => {
+  if (p.cell.x > 44.5) {
+    const at = game.at(vec2(1, 0)).x
+    const n = mod(floor(at) + p.cell.x - 45, 5)
+    return vec4((floor(n / 2) + 0.004) / 3, mod(n, 2), step(3.5, n), smoothstep(0, 1, fract(at)))
+  }
+  if (p.cell.x > 41.5) {
+    const i = p.cell.x - 42
+    const s = slot(role(i))
+    const big = bigness(role(i))
+    const roll = rollOf(game.at(vec2(3, 0)).z + role(i))
+    const wide = breadth(big, i) / (2.02 * big * SHEET)
+    const run = vec2(vec2(cos(roll) * ratio(), -sin(roll)) * wide)
+    return vec4(run, middle(i) / SHEET - dot(run, seen(s.x, s.y)), wide)
+  }
+  if (p.cell.x > 23.5) {
+    const m = game.at(vec2(3, 0)).z + role(floor(p.cell.x / 6) - 4)
+    return tint(max(mod(m, 10), 0), mod(p.cell.x, 6), m < 9.5 ? 0 : fate(m, 26) * 0.3)
+  }
   if (p.cell.x > 17.5) {
     return vec4(mixed(p.cell.x - 18), 1)
   }
@@ -1060,12 +1253,14 @@ const sight = buffer({ size: [24, 1], float: 32, filter: 'nearest' }, p => {
   const kind = max(mod(n, 10), 0)
   const s = slot(j)
   const at = seen(s.x, s.y)
-  const big = girth(n) * s.z * exp(game.at(vec2(5, 0)).z) * ruler()
+  const big = bigness(j)
   if (part < 0.5) {
     return vec4(at, big, kind)
   }
   if (part > 2.5 && part < 3.5) {
-    return vec4(n < 9.5 ? 0 : noise(n, 26) * 0.3, skinOf(kind), j == 0 ? game.at(vec2(1, 0)).z : 0, step(-0.5, n) * (j < -0.5 ? game.at(vec2(7, 0)).z : 1))
+    const trip = game.at(vec2(7, 0))
+    const shown = j < -0.5 ? trip.z : j > 1.5 || (j > 0.5 && trip.w < 0) ? abs(trip.w) - 1 : 1
+    return vec4(n < 9.5 ? 0 : fate(n, 26) * 0.3, skinOf(kind), j == 0 ? game.at(vec2(1, 0)).z : 0, step(-0.5, n) * shown)
   }
   const roll = rollOf(n)
   const tip = tipOf(n)
@@ -1074,42 +1269,38 @@ const sight = buffer({ size: [24, 1], float: 32, filter: 'nearest' }, p => {
     return turned
   }
   if (part > 3.5 && part < 4.5) {
-    const far = 1.75 + 0.6 * noise(n, 31)
-    const a = noise(n, 32) * TAU + time * 0.11
-    const u = cos(a) * far
-    const w = sin(a) * far
-    return vec4(turned.x * u - turned.y * turned.w * w, turned.y * -u - turned.x * turned.w * w, turned.z * w, 0.05 + 0.035 * noise(n, 33))
+    // Clear of its own rings, and never so far out that it meets the next world.
+    const far = (ringOf(kind) < -0.5 ? 1.4 : 2.5) + 0.2 * fate(n, 31)
+    const a = fate(n, 32) * TAU + time * 0.11
+    return vec4(cos(a) * far, 0, sin(a) * far, 0.05 + 0.035 * fate(n, 33))
   }
   // The star is the same for all; only when we have flown past a world, we look back at its night side.
   const e = game.at(vec2(4, 0))
   const z = mix(SUN.z, -0.6, j < -0.5 ? (e.x < 2.5 ? smoothstep(0, 1.5, e.y) : 1) : 0)
   const star = vec3(vec2(-0.8419, 0.5397) * sqrt(1 - z * z), z)
   if (part > 4.5) {
-    return vec4(star, clamp(big * 5200, 64, WIDE))
+    return vec4(star, glide(j) * SHUTTER * min(sq(ruler() * size.y / 1000) * sq(sq(ruler() * size.y / 1000)), 13.6))
   }
   const rolled = game.at(vec2(8, 0))
+  const which = mod(n, 3)
   const up = star.x * turned.y + star.y * turned.x
-  return vec4(star.x * turned.x - star.y * turned.y, up * turned.z + star.z * turned.w, star.z * turned.z - up * turned.w, fract(noise(n, 24) + time * (0.008 + 0.005 * noise(n, 25)) + (p.cell.x < 6 ? rolled.x : p.cell.x < 12 ? rolled.y : rolled.z)))
+  return vec4(star.x * turned.x - star.y * turned.y, up * turned.z + star.z * turned.w, star.z * turned.z - up * turned.w, fract(fate(n, 24) + time * (0.008 + 0.005 * fate(n, 25)) + (which < 0.5 ? rolled.x : which < 1.5 ? rolled.y : rolled.z)))
 })
-
-// The unrolled faces: this many texels across and up for each world.
-const WIDE = 576
-const TALL = 896
-
-// The latitudes on them: from a little above one pole, over the other one that leans to us, and down its far side.
-const LOW = -1.48
-const OVER = 3.75
 
 // The side of each world that we see, unrolled: across as in the picture, up along the latitude (and over the pole that leans to us). Reading the skins this way is cheap, and there is time to look at them carefully.
 // Tone, mask, sunlight (as a root; at night the lights of towns), clouds.
-const faces = buffer({ size: [WIDE * 3, TALL] }, p => {
-  const j = floor(p.pixel.x / WIDE)
-  const pose = vec4(j < 0.5 ? sight.at(vec2(1, 0)) : j < 1.5 ? sight.at(vec2(7, 0)) : sight.at(vec2(13, 0)))
-  const star = vec4(j < 0.5 ? clamp(sight.at(vec2(2, 0)), -1, 1) : j < 1.5 ? clamp(sight.at(vec2(8, 0)), -1, 1) : clamp(sight.at(vec2(14, 0)), -1, 1))
-  const more = vec4(j < 0.5 ? clamp(sight.at(vec2(3, 0)), 0, 7) : j < 1.5 ? clamp(sight.at(vec2(9, 0)), 0, 7) : clamp(sight.at(vec2(15, 0)), 0, 7))
-  const across = j < 0.5 ? sight.at(vec2(5, 0)).w : j < 1.5 ? sight.at(vec2(11, 0)).w : sight.at(vec2(17, 0)).w
-  const x = (p.pixel.x - (j + 0.5) * WIDE) / across * 2.02
-  const over = p.uv.y * OVER + LOW
+const faces = buffer({ size: [SHEET, TALL] }, p => {
+  const j = p.pixel.x < WIDE ? 0 : p.pixel.x < WIDE + LESS ? 1 : 2
+  const pose = sight.at(vec2(j * 6 + 1, 0))
+  const star = clamp(sight.at(vec2(j * 6 + 2, 0)), -1, 1)
+  const more = clamp(sight.at(vec2(j * 6 + 3, 0)), 0, 7)
+  const big = max(sight.at(vec2(j * 6, 0)).z, 0.01)
+  const across = breadth(big, j)
+  const go = sight.at(vec2(j * 6 + 5, 0)).w
+  const x = (p.pixel.x - middle(j)) / across * 2.02
+  const bow = (p.uv.y * 2 - 1) * ENDS
+  const rise = sin(bow) / cos(bow)
+  const over = MIDST + rise / CLOSE
   const flip = pose.w < 0 ? -1 : 1
   const cl = max(abs(cos(over)), 0.002)
   const sl = sin(over) * flip
@@ -1124,7 +1315,7 @@ const faces = buffer({ size: [WIDE * 3, TALL] }, p => {
   }
   const lon = atan(a, deepness * near) / 3.14159265 + star.w
   const wide = clamp(2.02 / (across * cl * deepness * 3.14159265), 0, 0.03)
-  const high = OVER / TALL / 3.14159265
+  const high = 2 * ENDS / CLOSE * (1 + rise * rise) / TALL / 3.14159265
   const lat = clamp((over > 1.5707963 ? 3.14159265 - over : over) * flip / 3.14159265 + 0.5, 0, 1)
   // How the star stands over this spot.
   const cn = deepness * near
@@ -1145,16 +1336,24 @@ const faces = buffer({ size: [WIDE * 3, TALL] }, p => {
   for (let i = 0; i < 3; i++) {
     // The last look goes towards the star: a cloud there throws its shadow here.
     const u = lon + (i < 1.5 ? wide * (i - 0.5) / 2 : side)
-    const w = (clamp(lat + (i < 1.5 ? high * (i - 0.5) * 0.5 : star.y * 0.005), 0, 1) * 1000 + 12) / 2048
-    const other = skies.sample(vec2(beside + (fract(u + drift) * 1000 + 12) / 2048, above + w))
+    const w = mapped(clamp(lat + (i < 1.5 ? high * (i - 0.5) * 0.5 : star.y * 0.005), 0, 1))
+    const other = skies.sample(vec2(beside + mapped(fract(u + drift)), above + w))
     if (i < 1.5) {
-      g = vec4(g + lands.sample(vec2(col + (fract(u) * 1000 + 12) / 2048, row + w)) * 0.5)
+      g = vec4(g + lands.sample(vec2(col + mapped(fract(u)), row + w)) * 0.5)
       h = vec4(h + other * 0.5)
     } else {
       shade = other.z
     }
   }
-  g = t < 3.5 ? g : h
+  // How far this ground slides in the window while the shutter is open, in half turns of its world: the farther, the more it is smeared, but not around the poles.
+  const slide = abs(go * (1 - ROLL * cl * cn / pose.z)) / (big * max(cl * deepness, 0.05) * 3.14159265)
+  const some = smeared.sample(vec2((t + (fract(lon) * 92 + 2) / 128) / 8, lat))
+  const much = smeared.sample(vec2((t + (fract(lon) * 28 + 98) / 128) / 8, lat))
+  const less = smoothstep(LITTLE * 0.22, LITTLE * 0.85, slide) * smoothstep(0.12, 0.4, cl)
+  const soft = vec4(mix(some, much, smoothstep(LITTLE, LOT, slide)))
+  g = vec4(mix(t < 3.5 ? g : h, earth ? vec4(soft.xy, 0.5, 0.5) : soft, less))
+  h = vec4(mix(h, soft, less))
+  shade = mix(shade, soft.z, less)
   const lean = vec2((g.zw * 2 - 1) * (t > 3.5 && t < 5.5 ? 0 : 1.6))
   let light = max((top + lean.x * east + lean.y * north) / sqrt(1 + dot(lean, lean)), 0) * smoothstep(-0.16, 0.02, top)
   if (earth) {
@@ -1167,79 +1366,58 @@ const faces = buffer({ size: [WIDE * 3, TALL] }, p => {
   return vec4(g.xy, sqrt(clamp(light, 0, 1)), earth ? h.z : 0)
 })
 
-// Colours of a world's ground from low tone to high; w is where the next colour begins.
-const ground = (kind: number, tone: number): vec3 => {
-  const one = [vec4(0.006, 0.02, 0.055, 0.47), vec4(0.42, 0.27, 0.14, 0.3), vec4(0.006, 0.006, 0.007, 0.35), vec4(0.1, 0.2, 0.3, 0.3), vec4(0.2, 0.095, 0.045, 0.3), vec4(0.045, 0.028, 0.026, 0.3), vec4(0.005, 0.013, 0.019, 0.32), vec4(0.012, 0.05, 0.17, 0.35), vec4(0.3, 0.27, 0.29, 0.35), vec4(0.068, 0.064, 0.062, 0.35)]
-  const two = [vec4(0.02, 0.11, 0.14, 0.51), vec4(0.62, 0.45, 0.26, 0.62), vec4(0.029, 0.026, 0.026, 0.7), vec4(0.34, 0.46, 0.55, 0.62), vec4(0.45, 0.26, 0.14, 0.55), vec4(0.2, 0.082, 0.038, 0.62), vec4(0.017, 0.042, 0.039, 0.65), vec4(0.03, 0.12, 0.33, 0.65), vec4(0.5, 0.46, 0.48, 0.7), vec4(0.172, 0.165, 0.157, 0.65)]
-  const three = [vec3(0.06, 0.08, 0.028), vec3(0.8, 0.64, 0.43), vec3(0.084, 0.07, 0.06), vec3(0.56, 0.63, 0.68), vec3(0.72, 0.55, 0.38), vec3(0.42, 0.185, 0.08), vec3(0.056, 0.074, 0.058), vec3(0.075, 0.24, 0.5), vec3(0.7, 0.66, 0.67), vec3(0.26, 0.248, 0.237)]
-  const four = [vec3(0.34, 0.27, 0.19), vec3(0.92, 0.83, 0.67), vec3(0.3, 0.215, 0.14), vec3(0.72, 0.75, 0.77), vec3(0.9, 0.82, 0.69), vec3(0.64, 0.36, 0.18), vec3(0.17, 0.165, 0.14), vec3(0.22, 0.45, 0.65), vec3(0.86, 0.83, 0.82), vec3(0.42, 0.405, 0.39)]
-  const a = one[kind]!
-  const b = two[kind]!
-  if (tone < a.w) {
-    return vec3(mix(a.rgb, b.rgb, tone / a.w))
-  }
-  return tone < b.w ? vec3(mix(b.rgb, three[kind]!, (tone - a.w) / max(b.w - a.w, 0.01))) : vec3(mix(three[kind]!, four[kind]!, (tone - b.w) / max(1 - b.w, 0.01)))
-}
-
-// What an unrolled face shows at a place of the window: two looks for each point keep fine marks steady. The middle of the face in texels, its width, the row on it.
-const facing = (at: vec4, pose: vec4, middle: number, across: number, uv: vec2, row: number): vec4 => {
-  const wide = clamp(across / 2.02 / at.z, 0, 2600)
-  const x = ((uv.x - clamp(at.x, -3, 4)) * ratio() * clamp(pose.x, -1, 1) - (uv.y - clamp(at.y, -3, 4)) * clamp(pose.y, -1, 1)) * wide
-  const pixel = 1 / res.y
-  let sum = vec4(0, 0, 0, 0)
-  for (let k = 0; k < 2; k++) {
-    const u = middle + clamp(x + (k - 0.5) * 0.5 * pixel * wide, across * -0.5 + 1, across * 0.5 - 1)
-    sum = vec4(sum + faces.sample(vec2(u / (WIDE * 3), row + (k - 0.5) * 0.5 * pixel / at.z / OVER)) * 0.5)
-  }
-  return sum
+// What the unrolled face j shows at a place of the window, on this row of the sheet. Two looks for each point, half a point apart, keep fine marks steady; lift is half their distance in rows.
+const facing = (j: number, uv: vec2, row: number, lift: number): vec4 => {
+  // These limits are never met. They only promise that such a read stays close to the last one.
+  const to = clamp(sight.at(vec2(42 + j, 0)), vec4(-4, -2, -30, 0), vec4(4, 2, 30, 2))
+  const u = to.x * uv.x + to.y * uv.y + to.z
+  const half = 0.25 / res.y * to.w
+  return vec4((faces.sample(vec2(u - half, row - lift)) + faces.sample(vec2(u + half, row + lift))) * 0.5)
 }
 
 // The three worlds.
-const worlds = shapes({ count: 4, instances: 3, cover: 0.52, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const worlds = shapes({ count: 12, instances: 3, cover: 0.398, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const s = sight.at(vec2(i * 6, 0))
-  const cx = (mod(v, 2) * 2 - 1) * 1.1
-  const cy = (floor(v / 2) * 2 - 1) * 1.1
-  return { at: vec2((s.x + cx * s.z / ratio()) * 2 - 1, (s.y + cy * s.z) * 2 - 1), a: vec4(i, s.w, 0, 0), b: vec4(sight.at(vec2(i * 6 + 3, 0))), hide: sight.at(vec2(i * 6 + 3, 0)).w < 0.01 }
+  const pose = sight.at(vec2(i * 6 + 1, 0))
+  const more = sight.at(vec2(i * 6 + 3, 0))
+  // Twelve corners around the ball, to and fro from one end to the other. On the side of the star they leave room for the glow of the air.
+  const a = (mod(v, 2) > 0.5 ? v + 1 : -v) / 24 * TAU
+  const glow = min((0.013 + 0.012 * more.z) * log(max(sight.at(vec2(i * 6 + 29, 0)).w * 550, 1)), 0.14) * smoothstep(-0.7, -0.2, cos(a) * -0.8419 + sin(a) * 0.5397)
+  const r = (1 + 1 / (s.z * res.y) + glow) * 1.0353
+  // What lies outside of the window is cut off, with a little to spare.
+  const x = (clamp(s.x + cos(a) * r * s.z / ratio(), -0.05, 1.05) - s.x) * ratio() / s.z
+  const y = (clamp(s.y + sin(a) * r * s.z, -0.05, 1.05) - s.y) / s.z
+  return { at: vec2((s.x + x * s.z / ratio()) * 2 - 1, (s.y + y * s.z) * 2 - 1), a: vec4(x * pose.x - y * pose.y, x * pose.y + y * pose.x, i, s.w), b: vec4(pose.zw, 1 / (s.z * res.y), more.w), hide: more.w < 0.01 }
 }, s => {
-  const j = floor(s.a.x + 0.5)
-  const kind = floor(s.a.y + 0.5)
-  const spot = sight.at(vec2(j * 6, 0))
-  const sun = vec3(sight.at(vec2(j * 6 + 5, 0)).xyz)
-  const pose = sight.at(vec2(j * 6 + 1, 0))
-  const big = spot.z
-  const px = (s.uv.x - spot.x) * ratio() / big
-  const py = (s.uv.y - spot.y) / big
-  const far = max(length(vec2(px, py)), 0.0001)
-  const inside = clamp((1 - far) * big * res.y + 0.5, 0, 1)
+  const j = floor(s.a.z + 0.5)
+  const kind = floor(s.a.w + 0.5)
+  const far = max(length(s.a.xy), 0.0001)
+  const inside = clamp((1 - far) / s.b.z + 0.5, 0, 1)
+  // The star, as seen from this world: to its side, along its axis, to its front.
+  const sun = vec3(sight.at(vec2(j * 6 + 2, 0)).xyz)
+  const wake = sight.at(vec2(j * 6 + 3, 0)).z
   // Air: its colour and strength.
-  const breath = [vec4(0.5, 0.75, 1, 1), vec4(1, 0.8, 0.55, 0.42), vec4(1, 0.45, 0.25, 0.35), vec4(0.6, 0.8, 1, 0.16), vec4(0.85, 0.85, 0.95, 0.42), vec4(1, 0.72, 0.5, 0.34), vec4(0.5, 0.85, 0.8, 0.6), vec4(0.5, 0.78, 1, 0.75), vec4(0.95, 0.85, 0.9, 0.8), vec4(0, 0, 0, 0)]
-  const gasp = breath[kind]!
+  const breath = sight.at(vec2(j * 6 + 29, 0))
   const z = sqrt(max(1 - far * far, 0))
-  const haze = scattered(z, (px * -0.8419 + py * 0.5397) / far, sun.z)
-  const glow = vec3(mix(haze, vec3(gasp.rgb * dot(haze, vec3(0.3, 0.4, 0.3))), 0.65) * (gasp.w * (0.42 + s.b.z * 0.8)))
-  const outside = vec3(glow * (1.5 * exp((1 - max(far, 1)) / (0.013 + 0.012 * s.b.z)) * (1 - inside)))
+  const height = sun.z * s.b.x + sun.y * s.b.y
+  const haze = scattered(z, (s.a.x * sun.x + s.a.y * (sun.y * s.b.x - sun.z * s.b.y)) / (far * sqrt(max(1 - height * height, 0.0001))), height)
+  const glow = vec3(mix(haze, vec3(breath.rgb * dot(haze, vec3(0.3, 0.4, 0.3))), 0.65) * (breath.w * (0.42 + wake * 0.8)))
+  const outside = vec3(glow * (1.5 * exp((1 - max(far, 1)) / (0.013 + 0.012 * wake)) * (1 - inside)))
   if (inside <= 0) {
     return vec4(outside * s.b.w, 0)
   }
-  const nrm = vec3(vec2(px, py) / max(far, 1), z)
-  const x = px * pose.x - py * pose.y
-  const y = nrm.x * pose.y + nrm.y * pose.x
-  const flip = pose.w < 0 ? -1 : 1
-  const up = (y * pose.z + z * pose.w) * flip
-  const front = z * pose.z - y * pose.w
+  // The place on the ball: the same three ways.
+  const y = s.a.y / max(far, 1)
+  const nrm = vec3(s.a.x / max(far, 1), y * s.b.x + z * s.b.y, z * s.b.x - y * s.b.y)
+  const flip = s.b.y < 0 ? -1 : 1
+  const up = (s.a.y * s.b.x + z * s.b.y) * flip
   const lat = atan(up, sqrt(max(1 - up * up, 0.0001)))
-  // A map read is cheap as long as its place follows from the window and from fixed numbers, so each world has its own.
-  const row = ((front < 0 && lat > 0.9 ? 3.14159265 - lat : lat) - LOW) / OVER
-  let t = vec4(0, 0, 0, 0)
-  if (j < 0.5) {
-    t = facing(sight.at(vec2(0, 0)), sight.at(vec2(1, 0)), WIDE * 0.5, clamp(sight.at(vec2(5, 0)).w, 64, WIDE), s.uv, row)
-  } else if (j < 1.5) {
-    t = facing(sight.at(vec2(6, 0)), sight.at(vec2(7, 0)), WIDE * 1.5, clamp(sight.at(vec2(11, 0)).w, 64, WIDE), s.uv, row)
-  } else {
-    t = facing(sight.at(vec2(12, 0)), sight.at(vec2(13, 0)), WIDE * 2.5, clamp(sight.at(vec2(17, 0)).w, 64, WIDE), s.uv, row)
-  }
+  // Its unrolled face. A read of the sheet is cheap as long as its place follows from the window and from fixed numbers, so each world has its own.
+  const row = rowOf(nrm.z < 0 && lat > 0.9 ? 3.14159265 - lat : lat)
+  const lift = 0.125 * s.b.z * CLOSE / ENDS
+  const t = vec4(j < 0.5 ? facing(0, s.uv, row, lift) : j < 1.5 ? facing(1, s.uv, row, lift) : facing(2, s.uv, row, lift))
   const high = dot(nrm, sun)
-  const beam = vec3(vec3(day() * 0.6 + 0.4) * exp(vec3(vec3(0.05, 0.13, 0.3) * (gasp.w * (0.8 - 1.1 / (max(high, 0) + 0.09))))))
+  const beam = vec3(vec3(day() * 0.6 + 0.4) * exp(vec3(vec3(0.05, 0.13, 0.3) * (breath.w * (0.8 - 1.1 / (max(high, 0) + 0.09))))))
   let lit = high < -0.05 && kind < 0.5 ? 0 : t.z * t.z
   const ring = ringOf(kind)
   const moon = sight.at(vec2(j * 6 + 4, 0))
@@ -1248,16 +1426,17 @@ const worlds = shapes({ count: 4, instances: 3, cover: 0.52, draw: 'strip', into
   lit = lit * (along > 0 ? smoothstep(moon.w * 0.75, moon.w * 1.15, length(vec3(to - sun * along))) : 1)
   if (ring > -0.5 && lit > 0) {
     // The shadow of the rings: follow the light back to their plane.
-    const star = sight.at(vec2(j * 6 + 2, 0))
-    const go = -up * flip / star.y
-    const r = length(vec2(x + star.x * go, front + star.z * go))
-    lit = lit * (1 - (go > 0 ? grooves.sample(vec2((r - 1.2) / 1.15, (ring + 0.5) / 4)).x * step(1.2, r) * step(r, 2.35) * 0.9 : 0))
+    const go = -nrm.y / sun.y
+    const r = length(vec2(nrm.x + sun.x * go, nrm.z + sun.z * go))
+    lit = lit * (1 - (go > 0 ? etched.sample(vec2((r - 1.2) / 1.15, 0.965 + ring * 0.01)).x * step(1.2, r) * step(r, 2.35) * 0.9 : 0))
   }
-  let paint = ground(kind, t.x)
-  // Hue differs from world to world.
-  paint = vec3(mix(paint, paint.brg, s.b.x))
-  const mask = [vec3(0.4, 0.27, 0.15), vec3(0.62, 0.62, 0.58), vec3(1, 0.24, 0.04), vec3(0.3, 0.15, 0.08), vec3(0.46, 0.15, 0.07), vec3(0.86, 0.84, 0.8), vec3(0.2, 0.95, 0.75), vec3(0.8, 0.88, 0.94), vec3(0.8, 0.77, 0.78), vec3(0.56, 0.55, 0.54)]
-  const m = mask[kind]!
+  // The ground, from low tone to high.
+  const one = sight.at(vec2(j * 6 + 24, 0))
+  const two = sight.at(vec2(j * 6 + 25, 0))
+  const three = sight.at(vec2(j * 6 + 26, 0))
+  const four = sight.at(vec2(j * 6 + 27, 0))
+  let paint = vec3(mix(mix(one.rgb, two.rgb, clamp(t.x / one.w, 0, 1)), mix(three.rgb, four.rgb, clamp((t.x - two.w) / max(1 - two.w, 0.01), 0, 1)), clamp((t.x - one.w) / max(two.w - one.w, 0.01), 0, 1)))
+  const m = sight.at(vec2(j * 6 + 28, 0)).rgb
   const heat = kind == 2 || kind == 6 ? t.y : 0
   let gloss = 0
   if (kind < 0.5) {
@@ -1269,10 +1448,10 @@ const worlds = shapes({ count: 4, instances: 3, cover: 0.52, draw: 'strip', into
     paint = vec3(mix(paint, m, t.y * 0.8))
   }
   const dusk = smoothstep(-0.22, 0.25, high)
-  let color = vec3(paint * (beam * (lit * 1.7) + vec3(gasp.rgb * (0.03 * gasp.w * dusk)) + 0.002))
+  let color = vec3(paint * (beam * (lit * 1.7) + vec3(breath.rgb * (0.03 * breath.w * dusk)) + 0.002))
   if (kind < 0.5) {
     // The star on the water, the towns at night, the clouds.
-    const mirror = max(dot(nrm, normalize(vec3(sun.x, sun.y, sun.z + 1))), 0)
+    const mirror = max(dot(nrm, normalize(vec3(sun + vec3(0, s.b.y, s.b.x)))), 0)
     color = vec3(color + beam * (gloss * (pow(mirror, 70) * 0.5 + pow(mirror, 14) * 0.035) * smoothstep(0, 0.2, high)))
     color = vec3(color + vec3(1, 0.62, 0.28) * (high < -0.05 ? t.z * t.z * 1.3 * smoothstep(0, 0.4, z) : 0))
     color = vec3(mix(color, vec3(beam * (lit * 0.95) + vec3(0.002, 0.003, 0.005)), t.w * 0.95))
@@ -1281,41 +1460,16 @@ const worlds = shapes({ count: 4, instances: 3, cover: 0.52, draw: 'strip', into
     const shown = 1 - (kind < 4 ? 0.75 : 0.93) * smoothstep(-0.1, 0.4, high)
     color = vec3(color + (kind < 4 ? vec3(vec3(1.5, 0.3, 0.05) * heat + vec3(1.6, 1.1, 0.4) * (heat * heat * heat * heat)) : vec3(vec3(0.1, 0.24, 0.17) * (heat * heat) + vec3(0.62, 0.6, 0.3) * (heat * heat * heat * heat))) * shown)
   }
-  color = vec3(color * exp(vec3(vec3(0.05, 0.13, 0.3) * (gasp.w * (0.6 - 1 / (z + 0.12))))) + glow)
+  color = vec3(color * exp(vec3(vec3(0.05, 0.13, 0.3) * (breath.w * (0.6 - 1 / (z + 0.12))))) + glow)
   return vec4(vec3(color * inside + outside) * s.b.w, inside * s.b.w)
 })
 
-// A moon for each world.
-const moons = shapes({ count: 4, instances: 3, cover: 0.007, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const s = sight.at(vec2(i * 6, 0))
-  const m = sight.at(vec2(i * 6 + 4, 0))
-  const cx = (mod(v, 2) * 2 - 1) * 1.1
-  const cy = (floor(v / 2) * 2 - 1) * 1.1
-  const x = m.x + cx * m.w
-  const y = m.y + cy * m.w
-  return { at: vec2((s.x + x * s.z / ratio()) * 2 - 1, (s.y + y * s.z) * 2 - 1), a: vec4(cx, cy, x, y), b: vec4(m.w * s.z * res.y, s.z * res.y, m.z, i), hide: sight.at(vec2(i * 6 + 3, 0)).w < 0.01 }
-}, s => {
-  const sun = vec3(sight.at(vec2(floor(s.b.w + 0.5) * 6 + 5, 0)).xyz)
-  const far = length(s.a.xy)
-  const disc = clamp((1 - far) * s.b.x + 0.5, 0, 1) * (s.b.z < 0 ? clamp((length(s.a.zw) - 1) * s.b.y + 0.5, 0, 1) : 1) * sight.at(vec2(floor(s.b.w + 0.5) * 6 + 3, 0)).w
-  const n = vec3(s.a.xy / max(far, 1), sqrt(max(1 - far * far, 0)))
-  const skin = cloudy(vec3(n * 2.6 + s.b.w * 9), 5)
-  const face = normalize(vec3(n + vec3(skin.x - 0.5, skin.y - 0.5, 0) * 0.9))
-  // It can stand in the shadow of its world.
-  const p = vec3(s.a.zw, s.b.z)
-  const along = dot(p, sun)
-  const lit = max(dot(face, sun), 0) * smoothstep(-0.05, 0.12, dot(n, sun)) * (along < 0 ? smoothstep(0.95, 1.05, length(vec3(p - sun * along))) : 1)
-  return vec4(vec3(vec3(0.42, 0.39, 0.36) * day() * (lit * (0.35 + skin.x * 0.9)) + 0.002) * disc, disc)
-})
-
-const SPOKES = 128
-
-// Rings, as flat bands around the worlds.
-const rings = shapes({ count: 258, instances: 3, cover: 0.495, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// Rings, as flat bands around the worlds. Twelve spokes are enough, as every point works out its own distance.
+const rings = shapes({ count: 26, instances: 3, cover: 0.272, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const at = sight.at(vec2(i * 6, 0))
   const pose = sight.at(vec2(i * 6 + 1, 0))
-  const a = floor(v / 2) / SPOKES * TAU
-  const r = mod(v, 2) > 0.5 ? 2.36 : 1.18
+  const a = floor(v / 2) / 12 * TAU
+  const r = mod(v, 2) > 0.5 ? 2.433 : 1.2 - 0.2 * game.at(vec2(8, 0)).w
   const u = cos(a) * r
   const w = sin(a) * r
   const y = w * pose.w
@@ -1324,12 +1478,16 @@ const rings = shapes({ count: 258, instances: 3, cover: 0.495, draw: 'strip', in
   return { at: vec2((at.x + wx * at.z / ratio()) * 2 - 1, (at.y + wy * at.z) * 2 - 1), a: vec4(u, w, 1 / (at.z * res.y), ringOf(at.w)), b: vec4(wx, wy, w * pose.z, i), hide: sight.at(vec2(i * 6 + 3, 0)).w < 0.01 || ringOf(at.w) < 0 }
 }, s => {
   const r = length(s.a.xy)
-  const t = grooves.sample(vec2((r - 1.2) / 1.15, (floor(s.a.w + 0.5) + 0.5) / 4))
+  // When the view hurries past a ring, its dark gaps fill, as in a photograph of something quick; else they would flash.
+  const full = game.at(vec2(8, 0)).w
+  const x = max((r - 1.2) / 1.15, 0.36 * full)
+  const row = 0.965 + floor(s.a.w + 0.5) * 0.01
+  const t = vec4(max(etched.sample(vec2(x, row)), etched.sample(vec2(x - 0.08, row)) * vec4(full, full, 0, 0)))
   // Grooves fade out where a pixel, or half a frame of the glide, is wider than they are; else they would flicker.
   const run = vec2(game.at(vec2(6, 0)).xy * (ruler() * res.y / 120))
   const wide = (sqrt(sq(dx(r)) + sq(dy(r))) + abs(dx(r) * run.x + dy(r) * run.y)) / 1.15
-  const groove = (t.z - 0.5) * smoothstep(0.75, 0.3, wide * COARSE) + (t.w - 0.5) * smoothstep(0.75, 0.3, wide * FINE)
-  const g = vec2(t.x * (1 + groove * 0.9), t.y + groove * 0.35)
+  const fine = (t.z - 0.5) * smoothstep(0.75, 0.3, wide * COARSE) + (t.w - 0.5) * smoothstep(0.75, 0.3, wide * FINE)
+  const g = vec2(t.x * (1 + fine * 0.9), t.y + fine * 0.35)
   const hidden = s.b.z < 0 ? smoothstep(1 - s.a.z, 1 + s.a.z, length(s.b.xy)) : 1
   // The ball's shadow lies across the ring; its edge is soft and a little red from the air.
   const sun = vec3(sight.at(vec2(floor(s.b.w + 0.5) * 6 + 5, 0)).xyz)
@@ -1342,12 +1500,51 @@ const rings = shapes({ count: 258, instances: 3, cover: 0.495, draw: 'strip', in
   // Seen against the light a ring is dim, and thin parts shine more than dense ones. It fades with the world that we leave behind.
   const shown = mix(0.32 + 0.4 * (1 - g.x), 1, smoothstep(-0.05, 0.12, star.y * sign(pose.w))) * mix(0.3, 1, smoothstep(-0.5, 0.35, sun.z))
   const ink = vec3(vec3(mix(vec3(0.72, 0.6, 0.46), vec3(0.98, 0.92, 0.82), g.y)) * day() * (g.y * 0.72 * shown * lit) + vec3(0.9, 0.35, 0.14) * blush)
-  const cover = g.x * hidden * smoothstep(1.2, 1.22, r) * smoothstep(2.35, 2.33, r) * sight.at(vec2(floor(s.b.w + 0.5) * 6 + 3, 0)).w
+  const cover = g.x * hidden * smoothstep(1.2, 1.22, r + 0.2 * full) * smoothstep(2.35, 2.33, r) * sight.at(vec2(floor(s.b.w + 0.5) * 6 + 3, 0)).w
   return vec4(vec3(ink + 0.004) * cover, cover * 0.95)
 })
 
+// How much we see of what lies behind world k: its ball hides it, its rings dim it.
+const behind = (k: number, uv: vec2): number => {
+  const at = sight.at(vec2(k * 6, 0))
+  const pose = sight.at(vec2(k * 6 + 1, 0))
+  const x = (uv.x - at.x) * ratio() / at.z
+  const y = (uv.y - at.y) / at.z
+  const r = length(vec2(x * pose.x - y * pose.y, (x * pose.y + y * pose.x) / pose.w))
+  const ring = ringOf(at.w)
+  const veil = ring < 0 ? 0 : etched.sample(vec2((r - 1.2) / 1.15, 0.965 + ring * 0.01)).x * step(1.2, r) * step(r, 2.35)
+  return mix(1, clamp((length(vec2(x, y)) - 1) * at.z * res.y + 0.5, 0, 1) * (1 - veil), sight.at(vec2(k * 6 + 3, 0)).w)
+}
+
+// A moon for each world. A nearer world, which looks larger, can stand in front of it.
+const moons = shapes({ count: 4, instances: 3, cover: 0.0074, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  const s = sight.at(vec2(i * 6, 0))
+  const pose = sight.at(vec2(i * 6 + 1, 0))
+  const m = sight.at(vec2(i * 6 + 4, 0))
+  const cx = (mod(v, 2) * 2 - 1) * 1.1
+  const cy = (floor(v / 2) * 2 - 1) * 1.1
+  const x = pose.x * m.x - pose.y * pose.w * m.z + cx * m.w
+  const y = -pose.y * m.x - pose.x * pose.w * m.z + cy * m.w
+  return { at: vec2((s.x + x * s.z / ratio()) * 2 - 1, (s.y + y * s.z) * 2 - 1), a: vec4(cx, cy, x, y), b: vec4(m.w * s.z * res.y, s.z, pose.z * m.z, i), hide: sight.at(vec2(i * 6 + 3, 0)).w < 0.01 }
+}, s => {
+  const i = floor(s.b.w + 0.5)
+  const near = mod(i + 2, 3)
+  const sun = vec3(sight.at(vec2(i * 6 + 5, 0)).xyz)
+  const far = length(s.a.xy)
+  const free = (s.b.z < 0 ? behind(i, s.uv) : 1) * (sight.at(vec2(near * 6, 0)).z > s.b.y ? behind(near, s.uv) : 1)
+  const disc = clamp((1 - far) * s.b.x + 0.5, 0, 1) * free * sight.at(vec2(i * 6 + 3, 0)).w
+  const n = vec3(s.a.xy / max(far, 1), sqrt(max(1 - far * far, 0)))
+  const skin = cloudy(vec3(n * 2.6 + mod(game.at(vec2(3, 0)).z + i, 3) * 9), 5)
+  const face = normalize(vec3(n + vec3(skin.x - 0.5, skin.y - 0.5, 0) * 0.9))
+  // It can stand in the shadow of its world.
+  const p = vec3(s.a.zw, s.b.z)
+  const along = dot(p, sun)
+  const lit = max(dot(face, sun), 0) * smoothstep(-0.05, 0.12, dot(n, sun)) * (along < 0 ? smoothstep(0.95, 1.05, length(vec3(p - sun * along))) : 1)
+  return vec4(vec3(vec3(0.42, 0.39, 0.36) * day() * (lit * (0.35 + skin.x * 0.9)) + 0.002) * disc, disc)
+})
+
 // 0 the reach of the next world: a hair-thin circle with fine marks. 1 the time left here: an arc on the orbit. 2 the thin light behind the craft.
-const lines = shapes({ count: 194, instances: 3, cover: 0.22, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lines = shapes({ count: 126, instances: 3, cover: 0.116, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const part = floor(v / 2)
   const side = mod(v, 2) * 2 - 1
   const go = game.at(vec2(3, 0))
@@ -1356,50 +1553,54 @@ const lines = shapes({ count: 194, instances: 3, cover: 0.22, draw: 'strip', int
   const eye = game.at(vec2(5, 0))
   const scale = exp(eye.z) * ruler()
   if (i > 1.5) {
-    const k = min(part, 62)
-    const fresh = e.y <= 0 && e.x < 2.5 ? 1 : 0
-    const pa = k < 0.5 ? me : game.at(vec2(k - 1, 1))
-    const pb = game.at(vec2(k, 1))
-    const last = vec2(leap(go.z - 1))
-    const a = vec2(k > 0.5 && fresh > 0.5 ? vec2((pa.xy - last) / SMALL) : pa.xy)
-    const b = vec2(fresh > 0.5 ? vec2((pb.xy - last) / SMALL) : pb.xy)
-    const run = vec2(b - a)
+    const k = part
+    const now = engine()
+    const last = game.at(vec2(max(k - 1, 0), 1))
+    const old = game.at(vec2(k, 1))
+    const a = vec2(k < 0.5 ? now : last.xy)
+    const run = vec2((old.x - a.x) * ratio(), old.y - a.y)
     const unit = vec2(run / max(length(run), 0.00001))
-    const at = seen(a.x, a.y)
-    const old = k / 62
     const thick = 5 / res.y
-    return { at: vec2((at.x - unit.y * side * thick / ratio()) * 2 - 1, (at.y + unit.x * side * thick) * 2 - 1), a: vec4(side * 5, old, 2, 0), b: vec4(cold(), (1 - old) * (1 - old) * pb.z * eye.w * (k > 61.5 ? 0 : 1)) }
+    const age = k / 62
+    // The world has glided on since then: where it covers this light, it hides it.
+    const mid = seen(0, 0)
+    const far = length(vec2((a.x - mid.x) * ratio(), a.y - mid.y)) / (scale * girth(go.z))
+    const power = sq(1 - age) * old.z * eye.w * smoothstep(1, 1.12, far)
+    return { at: vec2((a.x - unit.y * side * thick / ratio()) * 2 - 1, (a.y + unit.x * side * thick) * 2 - 1), a: vec4(side * 5, age, 2, 0), b: vec4(cold(), power), hide: power < 0.003 }
   }
   const s = slot(1 - i)
   const n = go.z + 1 - i
   const r = i < 0.5 ? reach(n) * s.z : girth(n) + GAP
-  const band = 0.016 / ruler()
-  const a = part / 96 * TAU
+  const a = part / 48 * TAU
   const mid = seen(s.x, s.y)
-  const far = (r + band * side) * scale
+  // Inside, the hair only; outside, on the reach, also its marks.
+  const far = r * scale + (side < 0 ? -3 / res.y : i < 0.5 ? 0.016 * exp(eye.z) : 3 / res.y)
   const left = 1 - e.z / (9 - hard() * 5.5)
   const along = vec2(-sin(me.z) * go.w, cos(me.z) * go.w)
   const to = vec2(leap(go.z) - me.xy)
   const good = (1 - me.w) * step(abs(to.x * along.y - to.y * along.x), reach(go.z + 1) * SMALL) * step(0, dot(to, along))
   const power = i < 0.5 ? smoothstep(1.05, 0.35, length(eye.xy)) * (0.1 + 0.26 * good) : (1 - me.w) * eye.w * 0.13
-  return { at: vec2((mid.x + cos(a) * far / ratio()) * 2 - 1, (mid.y + sin(a) * far) * 2 - 1), a: vec4(side * band * scale * res.y, part / 96, i, left), b: vec4(vec3(i < 0.5 ? cold() : vec3(mix(vec3(1, 0.3, 0.14), cold(), smoothstep(0.08, 0.4, left)))), power) }
+  const ink = vec3(i < 0.5 ? cold() : vec3(mix(vec3(1, 0.3, 0.14), cold(), smoothstep(0.08, 0.4, left))))
+  return { at: vec2((mid.x + cos(a) * far / ratio()) * 2 - 1, (mid.y + sin(a) * far) * 2 - 1), a: vec4(vec2(cos(a), sin(a)) * (far * res.y), i, part / 48 - (i < 0.5 ? 0 : left)), b: vec4(ink * power, r * scale * res.y), hide: part > 48.5 || power < 0.003 }
 }, s => {
   if (s.a.z > 1.5) {
     const x = s.a.x * (1.05 + s.a.y * 1.1)
     return vec4((s.b.rgb * exp(x * x * -0.35) * 0.75 + exp(x * x * -1.4) * 0.5) * s.b.w, 0)
   }
-  const hair = exp(s.a.x * s.a.x * -1.1)
+  // How many pixels outside of the circle.
+  const off = length(s.a.xy) - s.b.w
+  const hair = exp(off * off * -1.1)
   if (s.a.z > 0.5) {
-    return vec4(s.b.rgb * (hair * s.b.w * smoothstep(s.a.w, s.a.w - 0.02, s.a.y)), 0)
+    return vec4(s.b.rgb * (hair * smoothstep(0, -0.02, s.a.w)), 0)
   }
-  const tick = abs(fract(s.a.y * 72 + 0.5) - 0.5)
-  const major = step(abs(fract(s.a.y * 12 + 0.5) - 0.5), 0.05)
-  const mark = smoothstep(0.035, 0.015, tick) * smoothstep(4 + major * 5, 3 + major * 5, abs(s.a.x - 4 - major * 3)) * 0.5
-  return vec4(s.b.rgb * ((hair + mark * step(0, s.a.x)) * s.b.w), 0)
+  const tick = abs(fract(s.a.w * 72 + 0.5) - 0.5)
+  const major = step(abs(fract(s.a.w * 12 + 0.5) - 0.5), 0.05)
+  const mark = smoothstep(0.035, 0.015, tick) * smoothstep(4 + major * 5, 3 + major * 5, abs(off - 4 - major * 3)) * 0.5
+  return vec4(s.b.rgb * (hair + mark * step(0, off)), 0)
 })
 
 // 0-15 the way ahead: soft dots that fade out. 16-105 dust and light thrown along the orbit by a catch.
-const lights = shapes({ count: 4, instances: 106, cover: 0.019, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 106, cover: 0.0192, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
   const me = game.at(vec2(2, 0))
   const go = game.at(vec2(3, 0))
@@ -1475,12 +1676,12 @@ const aboard = (w: vec3, c: number, n: number): vec3 => {
 const glance = (o: vec3, d: vec3, star: vec3, below: vec3, lit: number): vec4 => {
   let t = 0
   let near = vec2(1, 0)
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 18; i++) {
     near = probe(vec3(o + d * t))
-    if (near.x < 0.003 || t > 2.6) {
+    if (near.x < 0.003 || t > 1.7) {
       break
     }
-    t += near.x * 0.95
+    t += near.x
   }
   if (near.x > 0.012) {
     return vec4(0, 0, 0, 0)
@@ -1521,19 +1722,22 @@ const glance = (o: vec3, d: vec3, star: vec3, below: vec3, lit: number): vec4 =>
   return vec4(color, 1)
 }
 
-const craft = shapes({ count: 4, instances: 1, cover: 0.016, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const craft = shapes({ count: 5, instances: 1, cover: 0.0098, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(2, 0))
-  const go = game.at(vec2(3, 0))
   const eye = game.at(vec2(5, 0))
   const at = seen(me.x, me.y)
-  const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
-  const big = 0.066 * (0.3 + 0.7 * ruler())
-  const head = me.w > 0.5 ? atan(go.y, go.x) : me.z + 1.5707963 * go.w
+  const big = span()
+  const head = heading()
+  // Five corners that turn with it, close around its wings, its boom and its light: along its body and across its wings.
+  const corner = [vec2(0.1, 0.98), vec2(-0.78, 0.69), vec2(0.65, -0.17), vec2(-0.81, -0.53), vec2(0.11, -0.95)]
+  const x = corner[v]!.x
+  const y = corner[v]!.y
+  const side = vec2(x * cos(head) - y * sin(head), x * sin(head) + y * cos(head))
   // In the shadow of its world the star is hidden.
-  const p = vec3(me.xy / girth(go.z), 0)
+  const p = vec3(me.xy / girth(game.at(vec2(3, 0)).z), 0)
   const along = dot(p, SUN)
   const lit = me.w > 0.5 || along > 0 ? 1 : smoothstep(0.92, 1.08, length(vec3(p - SUN * along)))
-  return { at: vec2((at.x + side.x * big * 1.1 / ratio()) * 2 - 1, (at.y + side.y * big * 1.1) * 2 - 1), a: vec4(side * 1.1, eye.w, 1 / (big * res.y)), b: vec4(head, lit, me.x, me.y), hide: eye.w < 0.01 }
+  return { at: vec2((at.x + side.x * big / ratio()) * 2 - 1, (at.y + side.y * big) * 2 - 1), a: vec4(side, eye.w, 1 / (big * res.y)), b: vec4(head, lit, me.x, me.y), hide: eye.w < 0.01 }
 }, s => {
   const c = cos(s.b.x)
   const n = sin(s.b.x)
@@ -1545,7 +1749,7 @@ const craft = shapes({ count: 4, instances: 1, cover: 0.016, draw: 'strip', into
   for (let k = 0; k < 3; k++) {
     const x = s.a.x + (k - 1) * 0.33 * s.a.w
     const y = s.a.y + (k == 1 ? 0.33 : -0.17) * s.a.w
-    sum = vec4(sum + glance(aboard(vec3(x, y, 1.3), c, n), d, star, below, s.b.y) / 3)
+    sum = vec4(sum + glance(aboard(vec3(x, y, 0.85), c, n), d, star, below, s.b.y) / 3)
   }
   // Its warm lamp, and the light of the engine.
   const o = aboard(vec3(s.a.xy, 1.3), c, n)
@@ -1553,64 +1757,11 @@ const craft = shapes({ count: 4, instances: 1, cover: 0.016, draw: 'strip', into
   const jet = length(vec3(vec3(-0.36, 0, 0) - o - d * dot(vec3(-0.36, 0, 0) - o, d)))
   const power = game.at(vec2(2, 0)).w
   const glow = vec3(vec3(1, 0.56, 0.22) * (exp(lamp * lamp * -520) * 2.2 + exp(lamp * -12) * 0.2) + mix(hot(), vec3(1, 0.95, 0.9), 0.4) * ((exp(jet * jet * -260) * 2.4 + exp(jet * -9) * 0.3) * (0.45 + 0.55 * power)))
-  const edge = smoothstep(1.1, 0.8, length(s.a.xy))
+  const edge = smoothstep(-0.85, -0.5, s.a.x * c + s.a.y * n)
   return vec4(vec3(sum.rgb + glow * edge) * s.a.z, sum.a * s.a.z)
 })
 
 // ---------------------------------------------------------------- numbers
-
-const stroke = (x: number, y: number, ax: number, ay: number, bx: number, by: number): number => {
-  const ux = bx - ax
-  const uy = by - ay
-  const t = clamp(((x - ax) * ux + (y - ay) * uy) / (ux * ux + uy * uy), 0, 1)
-  return length(vec2(x - ax - ux * t, y - ay - uy * t))
-}
-
-// Part of a ring, from one angle to another, in turns.
-const arc = (x: number, y: number, r: number, from: number, to: number): number => {
-  const a = mod(atan(y, x) / TAU - from, 1)
-  if (a <= to - from) {
-    return abs(length(vec2(x, y)) - r)
-  }
-  return min(length(vec2(x - r * cos(from * TAU), y - r * sin(from * TAU))), length(vec2(x - r * cos(to * TAU), y - r * sin(to * TAU))))
-}
-
-const glyph = (n: number, x: number, y: number): number => {
-  if (n < 0.5) {
-    return abs(length(vec2(x, max(abs(y) - 0.2, 0))) - 0.28)
-  }
-  if (n < 1.5) {
-    return min(stroke(x, y, 0.06, -0.48, 0.06, 0.48), stroke(x, y, 0.06, 0.48, -0.16, 0.32))
-  }
-  if (n < 2.5) {
-    return min(arc(x, y - 0.21, 0.27, -0.11, 0.46), min(stroke(x, y, 0.21, 0.04, -0.27, -0.48), stroke(x, y, -0.27, -0.48, 0.28, -0.48)))
-  }
-  if (n < 3.5) {
-    return min(arc(x, y - 0.24, 0.24, -0.25, 0.42), arc(x, y + 0.22, 0.26, -0.42, 0.25))
-  }
-  if (n < 4.5) {
-    return min(stroke(x, y, 0.1, 0.48, -0.3, -0.2), min(stroke(x, y, -0.3, -0.2, 0.32, -0.2), stroke(x, y, 0.14, 0.1, 0.14, -0.48)))
-  }
-  if (n < 5.5) {
-    return min(arc(x, y + 0.19, 0.29, -0.4, 0.34), min(stroke(x, y, -0.17, 0.48, 0.24, 0.48), stroke(x, y, -0.17, 0.48, -0.2, 0.04)))
-  }
-  if (n < 6.5) {
-    return min(abs(length(vec2(x, y + 0.2)) - 0.28), stroke(x, y, -0.25, -0.08, 0.1, 0.48))
-  }
-  if (n < 7.5) {
-    return min(stroke(x, y, -0.28, 0.48, 0.28, 0.48), stroke(x, y, 0.28, 0.48, -0.1, -0.48))
-  }
-  if (n < 8.5) {
-    return min(abs(length(vec2(x, y - 0.26)) - 0.22), abs(length(vec2(x, y + 0.22)) - 0.26))
-  }
-  return min(abs(length(vec2(x, y - 0.2)) - 0.28), stroke(x, y, 0.25, 0.08, -0.1, -0.48))
-}
-
-// Ten digits, as distances to their lines.
-const font = buffer({ size: [640, 96], once: true }, p => {
-  const n = floor(p.uv.x * 10)
-  return vec4(glyph(n, (fract(p.uv.x * 10) - 0.5) * 1.05, (p.uv.y - 0.5) * 1.4), 0, 0, 1)
-})
 
 const digit = (x: number, y: number, value: number, count: number): number => {
   const col = floor(x)
@@ -1618,11 +1769,11 @@ const digit = (x: number, y: number, value: number, count: number): number => {
     return 1
   }
   const n = mod(floor(value / pow(10, count - 1 - col) + 0.0005), 10)
-  return font.sample(vec2((n + clamp(fract(x), 0.02, 0.98)) / 10, clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99))).x
+  return etched.sample(vec2((n + clamp(fract(x), 0.02, 0.98)) / 10, clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99) * 0.96)).x
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.044, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5
@@ -1651,13 +1802,15 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
 
 // ---------------------------------------------------------------- the picture
 
+// The light of the stage in small. Only what is bright enough to spread counts in full, the rest as good as nothing; w says how much, so that the guard can still read all of it.
 const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
   const o = vec2(0.25 / res)
   const all = vec3((stage.sample(vec2(p.uv - o)).rgb + stage.sample(vec2(p.uv + o)).rgb + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).rgb + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).rgb) * 0.25)
-  return vec4(vec3(all * smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z)))), 1)
+  const much = max(smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z))), 0.001)
+  return vec4(all * much, much)
 })
 
-// Light spreads: ever wider and fainter.
+// Light spreads: ever wider and fainter. A mishap reddens the corners for a moment. w: how much darker it is under the sidebar, where words have no box of their own.
 const bloom = buffer({ scale: 0.25, float: 16 }, p => {
   let sum = vec3(0, 0, 0)
   for (let k = 0; k < 6; k++) {
@@ -1665,65 +1818,69 @@ const bloom = buffer({ scale: 0.25, float: 16 }, p => {
     const o = vec2(w / ratio(), w)
     sum = vec3(sum + (spark.sample(vec2(p.uv + o), k).rgb + spark.sample(vec2(p.uv - o), k).rgb + spark.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), k).rgb + spark.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), k).rgb) / (1.35 + k * 0.35))
   }
-  return vec4(sum * 0.07, 1)
+  const hurt = game.at(vec2(1, 0)).y * 0.055 * smoothstep(0.35, 0.9, length(vec2((p.uv - 0.5) * vec2(1, 0.8))) * 1.2)
+  return vec4(sum * 0.07 + fire() * hurt, smoothstep(430, 170, p.uv.x * size.x) * step(900, size.x) * 0.66)
 })
 
-// Darker where words have no box of their own: the sidebar and the message box.
-const quiet = (uv: vec2): number => {
-  const side = smoothstep(430, 170, uv.x * size.x) * step(900, size.x) * 0.66
+// The finished picture, as light: what the stage shows and the light that spreads, darker towards the corners and behind the words in the sidebar and in the message box.
+const film = (light: vec3, uv: vec2): vec3 => {
+  const soft = bloom.sample(uv)
+  const off = vec2((uv - 0.5) * vec2(1, 0.8))
   const q = vec2(abs(uv - (composer.xy + composer.zw) * 0.5) * size - (composer.zw - composer.xy) * 0.5 * size + 18)
-  const boxed = step(0.1, composer.z) * smoothstep(1, -1, length(max(q, vec2(0, 0))) + min(max(q.x, q.y), 0) - 18) * 0.6
-  return 1 - max(side, boxed)
-}
-
-// The finished picture, as light.
-const film = (uv: vec2): vec3 => {
-  const rim = length(vec2((uv - 0.5) * vec2(1, 0.8)))
-  const hurt = game.at(vec2(1, 0)).y * 0.055 * smoothstep(0.35, 0.9, rim * 1.2)
-  const color = vec3((stage.sample(uv).rgb + bloom.sample(uv).rgb + fire() * hurt) * (quiet(uv) * (1.12 - rim * rim * 0.9)))
+  const boxed = step(0.1, composer.z) * smoothstep(1, -1, length(max(q, vec2(0, 0))) - 18) * 0.6
+  const color = vec3((light + soft.rgb) * ((1 - max(soft.w, boxed)) * (1.12 - dot(off, off) * 0.9)))
   return vec3(clamp(color * (color * 2.51 + 0.03) / (color * (color * 2.43 + 0.59) + 0.14), 0, 1))
 }
 
 // ---------------------------------------------------------------- the guard against flashing
 
-// A large window shows the same flicker on more points, so there the guard acts earlier.
-const early = (): number => {
-  return clamp(1.27 - 0.27 * size.x * size.y / 1000000, 0.35, 1)
-}
+// The guard acts on points that have swung more often than this in about a second, and only where they fill more than this share of a patch.
+const OFTEN = 6
+const PATCH = 0.14
+
+// The usual light of every point, as in a long exposure; w is how bright it is now.
+const calm: Buffer = buffer({ scale: 0.25, float: 16 }, p => {
+  const now = spark.at(p.cell)
+  const light = film(vec3(now.rgb / now.w), p.uv)
+  return vec4(mix(calm.sample(p.uv).rgb, light, 1 - exp(-dt * 4)), dot(light, vec3(0.32, 0.55, 0.22)))
+})
 
 // How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
-// three half seconds (one digit each), z whether that is too often, w whether this half second is an odd one.
+// three half seconds (one digit each, and a thousand in the odd ones), z whether that is too often. Where a large
+// patch does, w says how firmly the picture is held.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
   const old = guard.at(p.cell)
-  const o = vec2(min(size.x, size.y) / 800 / size.x, min(size.x, size.y) / 800 / size.y)
-  const mean = vec3(film(vec2(p.uv.x - o.x, p.uv.y - o.y)) + film(vec2(p.uv.x + o.x, p.uv.y - o.y)) + film(vec2(p.uv.x - o.x, p.uv.y + o.y)) + film(vec2(p.uv.x + o.x, p.uv.y + o.y)))
-  const v = dot(mean, vec3(0.32, 0.55, 0.22)) * 0.25
+  // The mean of a few points, as fine sparkle is no flash.
+  const o = vec2(1 / size)
+  const v = (calm.sample(vec2(p.uv - o)).w + calm.sample(vec2(p.uv + o)).w + calm.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).w + calm.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).w) * 0.25
   const way = old.y < 0 ? -1 : 1
-  const swings = abs(old.x - v) > 0.07 && (old.x - v) * way > 0
+  const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
   const beat = fract(time * 2)
   const odd = mod(floor(time * 2), 2)
   const kept = floor(max(abs(old.y) - 0.5, 0))
-  const all = abs(old.w - odd) > 0.5 ? mod(kept, 100) * 10 : kept
+  const all = abs(step(999.5, kept) - odd) > 0.5 ? mod(kept, 100) * 10 : mod(kept, 1000)
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(4.5, 6, count + (1 - early()) * 2.5), odd)
-})
-
-// Only where a large patch flashes too often, its brightest light is held back for a moment. The picture stays sharp and the dark parts do not change.
-const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
-  const old = calm.sample(p.uv).x
-  const o = vec2(48 / size)
-  const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const wide = early()
-  const want = smoothstep(0.2 * wide, 0.4 * wide, guard.sample(p.uv, 4.5 + min(log(min(size.x, size.y) / 800) * 1.4427, 0)).z) * smoothstep(0, 0.22, here)
-  return vec4(mix(old, want, 1 - exp(-dt * (want > old ? 18 : 1.1))), 0, 0, 1)
+  const far = vec2(48 / size)
+  const here = (guard.sample(vec2(p.uv.x - far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x - far.x, p.uv.y + far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y + far.y), 3).z) * 0.25
+  // In a very large window the same flicker covers more points, so there the guard acts earlier.
+  const early = min(1440 / (ruler() * size.y), 1)
+  const want = smoothstep(PATCH, PATCH * 1.5, guard.sample(p.uv, 5).z / pow(early, 3.5)) * smoothstep(0, 0.1, here)
+  // The score always stays clear.
+  const from = composer.z > 0.1 ? composer.z : 0.8
+  const tall = max(min(0.05, (1 - from) * ratio() * 0.24), 0.01)
+  const score = max(abs(p.uv.x - (from + 1) * 0.5) * ratio() / 1.6, abs(p.uv.y - max((composer.y + composer.w) * 0.5, 0.075) - tall * 0.3) / 1.3) / tall
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(0, 1.25, count - OFTEN * early), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))) * smoothstep(1, 1.35, score))
 })
 
 export default shader({
   fps: 60,
-  passes: [game, font, grit, lands, skies, air, grooves, night, sight, faces, stage, stars, worlds, moons, rings, lines, lights, craft, hud, spark, bloom, guard, calm, picture(p => {
-    const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 11 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+  passes: [game, grit, lands, skies, smeared, air, etched, night, sight, faces, stage, stars, worlds, rings, moons, lines, lights, craft, hud, spark, bloom, calm, guard, picture(p => {
+    const light = film(stage.sample(p.uv).rgb, p.uv)
+    // Where a large patch flashes too often, every point keeps near its usual light for a moment. What stands still does not change.
+    const usual = calm.sample(p.uv).rgb
+    const far = vec3(abs(light - usual) / vec3(0.04, 0.02, 0.055) * guard.sample(p.uv).w * smoothstep(0, 0.4, guard.sample(p.uv, 1).z))
+    const c = vec3(pow(vec3(mix(usual, light, 1 / max(1, max(far.x, max(far.y, far.z))))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
     return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
   })],

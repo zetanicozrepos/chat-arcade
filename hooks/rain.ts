@@ -1,4 +1,4 @@
-import { type Buffer, abs, atan, buffer, clamp, composer, cos, dot, dt, exp, floor, fract, length, log, max, min, mix, mod, normalize, picture, pointers, pow, res, shader, shapes, sign, sin, size, smoothstep, sqrt, step, time, vec2, vec3, vec4 } from 'claude-code/shader'
+import { type Buffer, abs, atan, buffer, clamp, composer, cos, dot, dt, exp, floor, fract, length, log, max, min, mix, mod, normalize, picture, pointers, pow, res, shader, shapes, sign, sin, size, smoothstep, sqrt, step, time, turn, vec2, vec3, vec4 } from 'claude-code/shader'
 
 // Rain: a wet motorway at night. Graze the traffic to charge the nitro.
 // Metres everywhere: x to the right of the middle lane, y up from the road, z ahead of the camera.
@@ -8,7 +8,7 @@ const EYE = 2
 const AWAY = 7.8
 const ROWGAP = 30
 const POST = 80
-const TURN = 0.048
+const TURN = 0.022
 
 const ratio = (): number => {
   return size.x / size.y
@@ -33,7 +33,8 @@ const broad = (): number => {
 
 // Where the road ends: a little right of the middle of the words, in a tall window in the middle.
 const gate = (): vec2 => {
-  return vec2(mix(0.5, middle() + 0.035, broad()), clamp(game.at(vec2(5, 0)).z, 0.5, 0.75) + 0.0016 * sin(time * 1.3))
+  const c = game.at(vec2(10, 0))
+  return vec2(clamp(c.x, 0.3, 0.8), clamp(c.y, 0.45, 0.8))
 }
 
 // Every 50 points the light of the night changes. k: 0 lamps and windows, 1 the light of the town in the clouds, 2 cold windows and screens, 3 the shadows.
@@ -77,12 +78,12 @@ const deep = (): vec3 => {
 
 // A narrow window needs a wider lens.
 const narrow = (): number => {
-  return clamp(0.62 + ratio() * 0.3, 0.7, 1)
+  return clamp(0.8 * sqrt(ratio()), 0.6, 1)
 }
 
 // The lens opens up with the nitro. (The limits here keep texture reads cheap.)
 const lens = (): number => {
-  return (1.04 - 0.13 * clamp(game.at(vec2(1, 0)).z, 0, 1)) * narrow()
+  return clamp(game.at(vec2(10, 0)).z, 0.6, 1.1)
 }
 
 // How far the camera may stay behind, aside of your car: the whole car stays in the picture.
@@ -92,7 +93,7 @@ const slack = (): number => {
 
 // The road bends: how far to the side it is, for each square metre of distance.
 const bend = (): number => {
-  return 0.0007 * sin(time * 0.17) + 0.0004 * sin(time * 0.071 + 1)
+  return clamp(game.at(vec2(10, 0)).w, -0.0012, 0.0012)
 }
 
 // From the screen to a direction: how far aside and up it goes for each metre ahead. (0, 0) is where the road ends.
@@ -110,6 +111,12 @@ const project = (x: number, y: number, z: number): vec2 => {
   return unlook(vec2((x - game.at(vec2(2, 0)).z) / far + bend() * far, (y - EYE) / far))
 }
 
+// And back: which spot, that far away, is seen there. So a shape can end at the edge of the window and still show the right part of its picture.
+const spotAt = (uv: vec2, z: number): vec2 => {
+  const d = look(uv)
+  return vec2((d.x - bend() * z) * z + game.at(vec2(2, 0)).z, d.y * z + EYE)
+}
+
 // The lamp posts, 0-4 on the right and 5-9 between the two roads: place, side of the lamp, distance, 1 with lamps on both sides.
 const postOf = (i: number): vec4 => {
   const two = step(4.5, i)
@@ -122,7 +129,22 @@ const lampLight = (z: number): number => {
 
 // 0 at the speed of a normal drive, 1 with the nitro: then things melt into lines instead of flying past one by one.
 const fast = (): number => {
-  return smoothstep(41, 56, game.at(vec2(4, 0)).x)
+  return game.at(vec2(8, 0)).w
+}
+
+// 1 when the mouse is shaken: the car turns round several times a second, much more often than for any lane change.
+const wild = (): number => {
+  return smoothstep(2.6, 3.2, abs(game.at(vec2(9, 0)).w))
+}
+
+// How fast the camera moves to the side, in metres a second: then the grain of the road melts, as on film.
+const drift = (): number => {
+  return abs(game.at(vec2(5, 0)).w - game.at(vec2(2, 0)).w) * 3
+}
+
+// 1 while it moves aside quickly: then the bright lines on the road melt too.
+const sweep = (): number => {
+  return smoothstep(1, 4, drift())
 }
 
 // ---------------------------------------------------------------- the game
@@ -141,6 +163,21 @@ const lane = (row: number, which: number): number => {
 // 1 when a car of this row stands in the way at the place c.
 const taken = (row: number, c: number): number => {
   return max(step(abs(lane(row, 0) - c), 1.8), step(abs(lane(row, 1) - c), 1.8))
+}
+
+// The same for the three lanes at once.
+const busy = (row: number): vec3 => {
+  return vec3(taken(row, -LANE), taken(row, 0), taken(row, LANE))
+}
+
+// 1 when the next nine rows can be passed with steps of one lane.
+const easy = (row: number, x: number): number => {
+  let on = vec3(step(x, -1.7), step(abs(x), 1.7), step(1.7, x))
+  for (let i = 0; i < 9; i++) {
+    const free = vec3(1 - busy(row + i))
+    on = vec3(free.x * max(on.x, on.y), free.y * max(on.x, max(on.y, on.z)), free.z * max(on.y, on.z))
+  }
+  return max(on.x, max(on.y, on.z))
 }
 
 // The side on which a car of the next row passes: it cannot change any more when that car is close.
@@ -173,8 +210,16 @@ const mouse = (): vec2 => {
 
 // Cells: 0 points, combo, how much you swerve, best. 1 light, hurt, nitro light, joy. 2 your car: place, side speed; the camera: place, place without the limit.
 //        3 what last happened (1 passed, 2 grazed, 3 crash), how long ago, on which side, nitro charge.
-//        4 speed, nitro time left (below 0: since when it is out), road between you and the traffic, shake. 5 road driven, road driven by those who come towards you, height of the horizon, where the camera wants to be. 6-9 the four colours of the night; their last numbers: 6 where you were when the next row came close, 7 the side speed made soft.
-const game: Buffer = buffer({ size: [10, 1], float: 32, filter: 'nearest' }, p => {
+//        4 speed, nitro time left (below 0: since when it is out), road between you and the traffic, 1 when you hit a car of the next row.
+//        5 road driven, road driven by those who come towards you, height of the horizon, where the camera wants to be.
+//        6-9 the four colours of the night; their last numbers: 6 where you were when the next row came close, 7 the side speed made soft,
+//        8 what fast() gives, 9 how often you turned round lately (below 0: you went to the left last). 10 the view: end of the road, lens, bend.
+//        11-66 the light on the other cars, four each: see tintCell(). 67-76 the two nearest of them, five each: see closeCell().
+//        77-84 what sky, road, mist and the finished picture need in every point: see nightCell(). All these are worked out in a second run, from what the first one found.
+const game: Buffer = buffer({ size: [85, 1], float: 32, filter: 'nearest', repeat: 2 }, p => {
+  if (turn > 0.5) {
+    return p.cell.x < 10.5 ? game.at(p.cell) : p.cell.x < 66.5 ? tintCell(p.cell.x - 11) : p.cell.x < 76.5 ? closeCell(p.cell.x - 67) : nightCell(p.cell.x - 77)
+  }
   const now = game.at(vec2(0, 0))
   const mood = game.at(vec2(1, 0))
   const me = game.at(vec2(2, 0))
@@ -187,6 +232,9 @@ const game: Buffer = buffer({ size: [10, 1], float: 32, filter: 'nearest' }, p =
   const two = lane(row, 1) - me.x
   const near = min(abs(one), abs(two))
   const what = near < 1.75 ? 3 : near < 3.9 ? 2 : 1
+  // From the moment your nose reaches its tail, a car in your way is hit.
+  const hit = (1 - run.w) * step(2.5, what) * max(crossed, step(row * ROWGAP - run.z, AWAY + 4.7))
+  const passed = crossed * (1 - run.w)
   if (p.cell.x < 1.5) {
     let points = now.x
     let combo = now.y
@@ -217,24 +265,29 @@ const game: Buffer = buffer({ size: [10, 1], float: 32, filter: 'nearest' }, p =
     const m = mouse()
     let goal = m.x
     if (m.y < 0.5) {
-      // Nobody steers: take the free lane that is near, and near to a free lane of the row after it.
-      let best = 999
+      // Nobody steers: take the way through the next three rows that asks for the smallest steps, and lean towards the next lane early.
+      const first = busy(row)
+      const second = busy(row + 1)
+      const third = busy(row + 2)
+      let best = 9999
       for (let i = 0; i < 9; i++) {
-        const c = (mod(i, 3) - 1) * LANE
-        const next = (floor(i / 3) - 1) * LANE
-        const cost = taken(row, c) * 200 + taken(row + 1, next) * 50 + abs(c - me.x) + 1.2 * abs(next - c)
+        const c = mod(i, 3)
+        const n = floor(i / 3)
+        const after = min(third.x * 14 + n * n, min(third.y * 14 + sq(n - 1), third.z * 14 + sq(n - 2)))
+        const cost = first[c]! * 83 + second[n]! * 37 + sq(c - 1 - me.x / LANE) + 1.2 * sq(n - c) + after
         if (cost < best) {
           best = cost
-          goal = c
+          goal = (c - 1 + clamp(n - c, -1, 1) * 0.35) * LANE
         }
       }
     }
-    // A spring with a limit: quick, but never a jump.
-    const push = clamp((goal - me.x) * 70 - me.y * 15, -45, 45)
-    const speed = clamp(me.y + push * dt, -9, 9)
+    // A spring with a limit: quick, but never a jump. Without a hand it is only as quick as the traffic asks.
+    const stiff = m.y > 0.5 ? 8.4 : (run.x - 13) * 0.19
+    const push = clamp((goal - me.x) * stiff * stiff - me.y * stiff * 1.8, -52, 52)
+    const speed = clamp(me.y + push * dt, -10, 10)
     // The camera follows softly: when the mouse shakes, the world stays calm.
     const x = me.x + speed * dt
-    const eye = mix(me.w, way.w, 1 - exp(-dt * 4.4))
+    const eye = mix(me.w, way.w, 1 - exp(-dt * 3))
     return vec4(x, speed, x - (x - eye) / sqrt(1 + sq((x - eye) / slack())), eye)
   }
   if (p.cell.x < 3.5) {
@@ -242,26 +295,39 @@ const game: Buffer = buffer({ size: [10, 1], float: 32, filter: 'nearest' }, p =
     if (run.y > 0) {
       charge = max(charge - dt * 0.36, 0)
     }
-    if (crossed > 0.5) {
+    if (max(hit, passed) > 0.5) {
       return vec4(what, 0, sideFrom(abs(one) < abs(two) ? one + me.x : two + me.x), what > 1.5 && what < 2.5 ? min(charge + 0.2, 1) : charge)
     }
     return vec4(last.x, min(last.y + max(dt, 0.001), 9), last.z, charge)
   }
   if (p.cell.x < 4.5) {
-    // Without a hand the car uses its nitro by itself, but not often, and not when it is fast anyway.
-    const press = max(clicked(), step(mouse().y, 0.5) * step(0.95, last.w) * step(run.y, -6) * step(now.x, 300))
+    // Without a hand the car uses its nitro by itself, but not often, not when it is fast anyway, and only on an easy road.
+    const press = max(clicked(), step(mouse().y, 0.5) * step(0.95, last.w) * step(run.y, -6) * step(now.x, 300) * easy(row, me.x))
     const left = press > 0.5 && last.w > 0.3 ? 2.6 : run.y > 0 ? max(run.y - dt, 0) * step(0.01, last.w) : max(run.y - dt, -9)
-    const crash = crossed * step(2.5, what)
     const want = 38 + min(now.x * 0.02, 16) + step(0.01, left) * 26
-    return vec4(max(mix(run.x, want, 1 - exp(-dt * 1.3)) * (1 - crash * 0.5), 14), left, mod(run.z + max(run.x - 13, 1) * dt, 29700), max(run.w * exp(-dt * 4), crash))
+    return vec4(max(mix(run.x, want, 1 - exp(-dt * 1.3)) * (1 - hit * 0.5), 14), left, mod(run.z + max(run.x - 13, 1) * dt, 29700), max(run.w, hit) * (1 - crossed))
   }
+  // The message box must not hide your car: when it grows, the picture moves up a little, then the lens takes in more.
+  const high = clamp(composer.w + 0.045 + 0.375 * narrow(), 0.55, 0.72)
+  const up = way.z < 0.1 ? high : mix(way.z, high, 1 - exp(-dt * 4))
   if (p.cell.x < 5.5) {
-    // The message box must not hide your car: when it grows, the picture moves up.
-    const high = clamp(composer.w + 0.045 + 0.375 * narrow(), 0.55, 0.72)
-    return vec4(mod(way.x + run.x * dt, 9600), mod(way.y + (run.x + 16) * dt, 9600), way.z < 0.1 ? high : mix(way.z, high, 1 - exp(-dt * 4)), mix(way.w, me.x * mix(0.74, 0.62, broad()), 1 - exp(-dt * 4.4)))
+    return vec4(mod(way.x + run.x * dt, 9600), mod(way.y + (run.x + 16) * dt, 9600), up, mix(way.w, me.x * 0.5, 1 - exp(-dt * 3)))
+  }
+  if (p.cell.x > 9.5) {
+    return vec4(mix(0.5, middle() + 0.035, broad()), min(up, 0.575) + 0.0016 * sin(time * 1.3), (1.04 - 0.13 * mood.z) * (narrow() - max(up - 0.575, 0) / 0.375), 0.0007 * sin(time * 0.17) + 0.0004 * sin(time * 0.071 + 1))
   }
   const ahead = (floor((run.z + 4) / ROWGAP) + 1) * ROWGAP - run.z
-  const held = p.cell.x > 6.5 ? mix(game.at(vec2(7, 0)).w, me.y, 1 - exp(-dt * 7)) : ahead > AWAY + 7 ? me.x : game.at(vec2(6, 0)).w
+  let held = ahead > AWAY + 7 ? me.x : game.at(vec2(6, 0)).w
+  if (p.cell.x > 8.5) {
+    const old = game.at(vec2(9, 0)).w
+    const side = old < 0 ? -1 : 1
+    const turned = step(me.y * side, -1.5)
+    held = side * (1 - 2 * turned) * (abs(old) * exp(-dt) + turned)
+  } else if (p.cell.x > 7.5) {
+    held = mix(game.at(vec2(8, 0)).w, smoothstep(41, 56, run.x), 1 - exp(-dt * 2.5))
+  } else if (p.cell.x > 6.5) {
+    held = mix(game.at(vec2(7, 0)).w, me.y, 1 - exp(-dt * 7))
+  }
   return vec4(inkOf(p.cell.x - 6, mood.x), held)
 })
 
@@ -327,21 +393,6 @@ const tile = (x: number, y: number, wx: number, wy: number): number => {
   return mix(mix(a, b, u), mix(c, d, u), v)
 }
 
-// Ten digits, as distances to their lines.
-const font = buffer({ size: [640, 96], once: true }, p => {
-  const n = floor(p.uv.x * 10)
-  return vec4(glyph(n, (fract(p.uv.x * 10) - 0.5) * 1.05, (p.uv.y - 0.5) * 1.4), 0, 0, 1)
-})
-
-const digit = (x: number, y: number, value: number, count: number): number => {
-  const col = floor(x)
-  if (col < 0 || col >= count || y < -0.2 || y > 1.2) {
-    return 1
-  }
-  const n = mod(floor(value / pow(10, count - 1 - col) + 0.0005), 10)
-  return font.sample(vec2((n + clamp(fract(x), 0.02, 0.98)) / 10, clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99))).x
-}
-
 // ---------------------------------------------------------------- made once: the town
 
 // The picture of the town: from where it begins on the left of the road's end, how wide and how high it is.
@@ -358,12 +409,12 @@ const outline = (style: number, up: number): number => {
     return up < 0.7 ? 1 : up < 0.88 ? 0.74 : up < 0.96 ? 0.42 : 0.07
   }
   if (style < 2.5) {
-    return up < 0.93 ? 1 - 0.8 * pow(up, 1.3) : 0.05
+    return up < 0.93 ? 1 - 0.8 * pow(max(up, 0.0001), 1.3) : 0.05
   }
   if (style < 3.5) {
     return 0.88 + 0.12 * cos(up * 7)
   }
-  return sqrt(max(1 - pow(up, 7), 0))
+  return sqrt(max(1 - pow(max(up, 0.0001), 7), 0))
 }
 
 // A bridge that runs away to the left, smaller there: two pylons, two cables, a deck, lamps on everything.
@@ -404,7 +455,7 @@ const houses = (x: number, y: number, band: number): vec4 => {
       const w = cell * (0.28 + 0.34 * noise(id, 2))
       // The town is high on the right, with more hills to the left.
       const hill = band < 0.5 ? 0.45 + 0.55 * exp(-sq((at - 0.2) / 0.3)) : band < 1.5 ? 0.24 + 0.76 * exp(-sq((at - 0.34) / 0.2)) + 0.4 * exp(-sq((at + 0.33) / 0.1)) + 0.75 * exp(-sq((at + 1) / 0.14)) : 0.13 * step(0.02, at) + 0.86 * exp(-sq((at - 0.47) / 0.16)) + 0.3 * exp(-sq((at + 1.15) / 0.1))
-      const h = (band < 0.5 ? 0.14 : 0.27) * hill * (0.3 + 0.7 * pow(noise(id, 3), 1.5)) * (1 - k * 0.24)
+      const h = (band < 0.5 ? 0.14 : 0.27) * hill * (0.3 + 0.7 * pow(max(noise(id, 3), 0.0001), 1.5)) * (1 - k * 0.24)
       const s = floor(noise(id, 4) * 3.3) + (noise(id, 5) > 0.87 ? 1 : 0)
       const a = y / h
       if (a < 1 && a > -0.1 && abs(x - at) < w * outline(s, a)) {
@@ -452,7 +503,7 @@ const houses = (x: number, y: number, band: number): vec4 => {
   const share = (0.05 + 0.3 * sq(noise(seed, 9))) * (0.2 + 1.7 * patches)
   const pane = smoothstep(0.42, 0.24, abs(fract(across) - 0.5)) * smoothstep(0.4, 0.2, abs(fract(level) - 0.5))
   const stripe = smoothstep(0.4, 0.2, abs(fract(level) - 0.5))
-  let light = pane * step(lone, share) * (0.12 + 0.88 * pow(noise(lone * 91, 3), 3))
+  let light = pane * step(lone, share) * (0.12 + 0.88 * pow(max(noise(lone * 91, 3), 0.0001), 3))
   if (kind > 0.6) {
     light = light * 0.7 + stripe * step(group, share * 0.7) * (0.1 + 0.45 * sq(noise(group * 77, 5)))
   }
@@ -465,10 +516,12 @@ const houses = (x: number, y: number, band: number): vec4 => {
 }
 
 // The whole town, each row in its own haze. x: warm light, y: cold light, z: haze and walls, which take the colour of the air
-// (all three as square roots, z of a third), w: how much of the sky is seen through. The left half lies below the right one.
-const town = buffer({ size: [1536, 1408], once: true, filter: 'mipmap' }, p => {
-  const x = WEST + (p.uv.x * 1.02 - 0.01 + step(0.5, p.uv.y)) * WIDE * 0.5
-  const y = fract(p.uv.y * 2) * HIGH
+// (all three as square roots, z of a third), w: how much of the sky is seen through.
+// It is a long strip, wound twice around the table like a screw thread: each round ends where the next one begins.
+const town = buffer({ size: [1344, 1232], once: true, filter: 'mipmap', wrap: 'repeat' }, p => {
+  const up = fract(p.uv.y - p.uv.x * 0.5) * 2
+  const x = WEST + (p.uv.x + step(1, up)) * WIDE * 0.5
+  const y = fract(up) * HIGH
   const fars = [0.62, 0.32, 0.3, 0.05]
   const mists = [0.3, 0, 0.4, 0.8]
   const lows = [9, 1, 14, 26]
@@ -577,7 +630,7 @@ const racer = (q: vec3): number => {
   const round = length(vec2(z - 1.32 + back * 2.52, y - 0.345))
   d = max(d, -max(round - 0.385, 0.64 - x))
   const tyre = max(round - 0.345, abs(x - 0.775 - back * 0.055) - 0.12 - back * 0.03) - 0.01
-  const mirror = min(block(abs(x - 0.945) - 0.05, abs(y - 0.92 - (x - 0.9) * 0.12) - 0.018, abs(z - 0.62 + (x - 0.95) * 0.3) - 0.02, 0.03), block(abs(x - 0.84) - 0.09, abs(y - 0.875) - 0.004, abs(z - 0.64) - 0.02, 0.008))
+  const mirror = min(block(abs(x - 0.945) - 0.05, abs(y - 0.92 - (x - 0.9) * 0.12) - 0.018, abs(z - 0.64 + (x - 0.95) * 0.3) - 0.04, 0.03), block(abs(x - 0.8) - 0.13, abs(y - 0.865) - 0.014, abs(z - 0.66) - 0.05, 0.008))
   // A pipe on each side, fins between them.
   const pipe = length(vec2(x - 0.6, y - 0.315))
   d = max(d, -max(pipe - 0.075, abs(z + 2.25) - 0.22))
@@ -616,26 +669,30 @@ const racerSkin = (q: vec3, n: vec3): vec4 => {
   return vec4(mix(1 - 0.5 * black, 0, clamp(rear + flank + hollow, 0, 1)), bar + hollow * exp(-abs(curve) * 70) * 0.35 + extra, max(metal * 0.45, plate * 0.6), gap)
 }
 
-// The six sides from which you see your car (0 to 14 degrees), twice: which way it faces and how open it is to the light; what it is made of.
-const hero = buffer({ size: [1600, 900], once: true, filter: 'mipmap' }, p => {
+// The twelve sides from which you see your car (0 to 14 degrees), twice: which way it faces and how open it is to the light; what it is made of.
+// Each picture is 2.9 metres wide and 1.88 high.
+const hero = buffer({ size: [1600, 1560], once: true, filter: 'mipmap' }, p => {
   const gx = p.uv.x * 4
-  const gy = p.uv.y * 3
+  const gy = p.uv.y * 6
   const pose = floor(gx) + 4 * floor(gy)
-  const side = vec2(mod(pose, 6) * TURN, AWAY)
-  const f = frameOf(RACER, side)
-  const sx = (f.x + (fract(gx) * 2 - 1) * f.y) / AWAY
-  const sy = (mix(f.z, f.w, fract(gy)) - EYE) / AWAY
-  const c = cos(side.x)
-  const s = sin(side.x)
+  const a = mod(pose, 12) * TURN
+  const sx = ((fract(gx) - 0.5) * 2.9 + 1.2 * a) / AWAY
+  const sy = (fract(gy) * 1.88 - 0.62 - EYE) / AWAY
+  const c = cos(a)
+  const s = sin(a)
   const from = vec3(-s * AWAY, EYE, -c * AWAY)
   const ray = normalize(vec3(c * sx + s, sy, c - s * sx))
-  let t = AWAY - 2.9
+  // It starts where the look comes down to the height of the roof, or beside the cabin to that of the mirrors.
+  const high = 0.79 / max(-ray.y, 0.01)
+  const low = 1.025 / max(-ray.y, 0.01)
+  let t = max(AWAY - 2.9, min(abs(from.x + ray.x * high), abs(from.x + ray.x * low)) > 0.69 ? low : high)
   let gap = 1
+  let last = 2
+  let stride = 1
   let near = 1
   let best = t
-  for (let i = 0; i < 64; i++) {
-    const spot = vec3(from + ray * t)
-    gap = racer(spot)
+  for (let i = 0; i < 34; i++) {
+    gap = racer(vec3(from + ray * t))
     if (abs(gap) < near) {
       near = abs(gap)
       best = t
@@ -643,8 +700,10 @@ const hero = buffer({ size: [1600, 900], once: true, filter: 'mipmap' }, p => {
     if (abs(gap) < 0.0015 || t > AWAY + 2.6) {
       break
     }
-    // Along the flank the steps get very short: there it may take longer ones, and come back if it went too far.
-    t += gap * (abs(spot.x) > 0.8 && spot.z > -1.7 ? 1.6 : 1)
+    // Where the look slides along the car it comes nearer only slowly: there it takes longer steps, and comes back if it went too far.
+    stride = gap / clamp((last - gap) / stride, gap < 0 ? 0.6 : min(0.15 + gap * 7, 0.85), 1)
+    last = gap
+    t += stride
   }
   const cover = smoothstep(0.005, 0.0015, near)
   if (cover <= 0) {
@@ -664,12 +723,12 @@ const hero = buffer({ size: [1600, 900], once: true, filter: 'mipmap' }, p => {
   const tilt = dot(ray, n)
   let k = vec4(0, 0, 0, 0)
   for (let i = 0; i < 4; i++) {
-    const ax = sx + ox[i]! * f.y / AWAY * 0.0016
-    const ay = sy + oy[i]! * (f.w - f.z) / AWAY * 0.0011
+    const ax = sx + ox[i]! * 0.0003
+    const ay = sy + oy[i]! * 0.0003
     const aim = normalize(vec3(c * ax + s, ay, c - s * ax))
     k = vec4(k + racerSkin(vec3(from + aim * (best * clamp(tilt / min(dot(aim, n), -0.0001), 0.995, 1.005))), n) * 0.25)
   }
-  if (pose > 5.5) {
+  if (pose > 11.5) {
     return vec4(k.xyz * cover, cover)
   }
   let shut = 0
@@ -758,12 +817,12 @@ const otherSkin = (q: vec3, n: vec3, m: number, s: vec4, c: vec4): vec4 => {
 
 // The twelve sides from which each is seen: the angle, and how far away it then is.
 const sideOf = (k: number): vec2 => {
-  const a = 0.87 * pow(k / 11, 1.4)
+  const a = 0.87 * pow(max(k / 11, 0.0001), 1.4)
   return vec2(a, clamp(3.3 / max(sin(a), 0.01), 5.4, 14))
 }
 
 // Four cars, twelve sides each. x: light on the paint, y: light on the rest and mirrored light, z: lamps, w: cover. Kept as square roots.
-const fleet = buffer({ size: [2048, 2048], once: true, filter: 'mipmap' }, p => {
+const fleet = buffer({ size: [1536, 1536], once: true, filter: 'mipmap' }, p => {
   const gx = p.uv.x * 6
   const gy = p.uv.y * 8
   const m = floor(gy / 2)
@@ -827,7 +886,7 @@ const fleet = buffer({ size: [2048, 2048], once: true, filter: 'mipmap' }, p => 
   const lit = (0.4 * facing * (0.2 + 0.8 * smoothstep(1.4, 0.4, q.y)) + 0.36 * max(n.y, 0) + 0.04) * open
   // What the lacquer and the glass mirror: two rows of lamps, the glow over the horizon, the dark sky.
   const rows = exp(-sq((abs(r.x / max(r.y, 0.05) * 6 + q.x) - 5) / 1.5)) * smoothstep(0.08, 0.3, r.y)
-  const mirror = (rows * 5 + exp(-sq((r.y - 0.08) / 0.12)) * 1.8 + 0.3 * smoothstep(-0.1, 0.9, r.y) + 0.02) * (0.05 + 0.95 * pow(1 - facing, 5))
+  const mirror = (rows * 5 + exp(-sq((r.y - 0.08) / 0.12)) * 1.8 + 0.3 * smoothstep(-0.1, 0.9, r.y) + 0.02) * (0.05 + 0.95 * pow(max(1 - facing, 0.0001), 5))
   const rest = open * (mirror * mix(0.1 + 0.9 * k.x, 1.4, k.w) + k.y * (0.15 + 0.45 * facing) + 0.008 * (1 - k.x))
   return vec4(sqrt(vec3(clamp(vec3(lit * k.x, rest, k.z), 0, 1))) * cover, cover)
 })
@@ -839,7 +898,7 @@ const whaleAt = (q: vec3): number => {
   const s = clamp((q.x + 1) * 0.5, 0.0001, 0.9999)
   const bow = q.y + 0.3 * sq(s - 0.4) - 0.02
   // A flat brow, a deep throat, a long thin stem before the tail.
-  const thick = 0.215 * pow(sin(3.1416 * pow(s, 0.55)), 0.9) + 0.02
+  const thick = 0.215 * pow(max(sin(3.1416 * pow(max(s, 0.0001), 0.55)), 0.0001), 0.9) + 0.02
   const brow = mix(1, 0.7, step(0, bow) * smoothstep(0.5, 0.15, s))
   const jaw = mix(1, 1.2, step(bow, 0) * smoothstep(0.02, 0.2, s) * smoothstep(0.62, 0.3, s))
   let d = max((length(vec2(bow / (brow * jaw), q.z * 1.1)) - thick) * 0.8, abs(q.x) - 0.985)
@@ -851,7 +910,7 @@ const whaleAt = (q: vec3): number => {
   const past = max(dot(arm, way) - 0.66, 0) + max(-dot(arm, way), 0)
   const across = off.x * 0.84 + off.y * 0.54
   const thin = length(vec3(off.x - across * 0.84, off.y - across * 0.54, off.z))
-  d = smin(d, (length(vec3(across / (0.082 * (1.06 - 0.8 * pow(along, 3))), thin / 0.022, past / 0.03)) - 1) * 0.02, 0.05)
+  d = smin(d, (length(vec3(across / (0.082 * (1.06 - 0.8 * pow(max(along, 0.0001), 3))), thin / 0.022, past / 0.03)) - 1) * 0.02, 0.05)
   // A small fin on the back.
   const fin = max(max(-0.52 * (q.x - 0.2) + 0.854 * (bow - 0.095), q.x - 0.4 - 0.5 * (bow - 0.1)), max(abs(q.z) - 0.01, 0.02 - bow))
   d = smin(d, fin, 0.04)
@@ -893,7 +952,7 @@ const whale = buffer({ size: [768, 432], once: true, filter: 'mipmap' }, p => {
   }
   const q = vec3(from + ahead * best)
   const n = normalize(vec3(whaleAt(vec3(q.x + 0.004, q.y, q.z)) - whaleAt(vec3(q.x - 0.004, q.y, q.z)), whaleAt(vec3(q.x, q.y + 0.004, q.z)) - whaleAt(vec3(q.x, q.y - 0.004, q.z)), whaleAt(vec3(q.x, q.y, q.z + 0.004)) - whaleAt(vec3(q.x, q.y, q.z - 0.004))))
-  const rim = pow(1 - clamp(-dot(ahead, n), 0, 1), 1.7)
+  const rim = pow(max(1 - clamp(-dot(ahead, n), 0, 1), 0.0001), 1.7)
   const s = (q.x + 1) * 0.5
   const bow = q.y + 0.3 * sq(s - 0.4) - 0.02
   const spin = atan(q.z, -bow)
@@ -914,13 +973,13 @@ const whale = buffer({ size: [768, 432], once: true, filter: 'mipmap' }, p => {
 const stage = buffer({ float: 16 })
 
 // The town moves aside when the road bends; in a narrow window it comes in from the right.
-const turn = (): number => {
+const veer = (): number => {
   return bend() * 50 + 0.2 * smoothstep(1.6, 0.6, ratio())
 }
 
 // The far town stands still when the lens opens: its thousand windows would shimmer.
 const skyLens = (): number => {
-  return mix(narrow(), 1, 0.35) * 1.04 / lens()
+  return mix(narrow(), 1, 0.45) * 1.04 / lens()
 }
 
 // The haze: lit by the town, most behind the towers on the right and near the ground.
@@ -929,15 +988,48 @@ const airOf = (x: number, y: number, dark: vec3, light: vec3): vec3 => {
   return vec3(dark * (1 + low * 1.5) + light * ((0.12 + 0.88 * exp(-sq((x - 0.4) / 0.5))) * low * 0.15))
 }
 
-const sky = shapes({ count: 4, instances: 1, cover: 0.51, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
-  return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : gate().y * 2 - 1.08), a: vec4(max(1 - abs(mod(game.at(vec2(1, 0)).x, 5) - 4), 0), 0, 0, 0) }
+// The same for the lower edge of the sky, in two parts: 0 without the town, 1 what the town adds in the middle of its light; their last numbers: how far that middle is to the left, how much the lens stretches the window aside.
+// 2 the wet concrete without lamps, how quickly you change lanes. 3 from the window to the sky: times this, plus that for x and for y; how far the grain melts.
+// 4 from the window to how far aside and up you look: x times this, plus that; the same for y. 5 the mist without lamps.
+// 6 the message box: its middle and half its size without the round corners, in points. 7 how dark the sidebar and that box are, how red the edge is after a hit.
+const nightCell = (n: number): vec4 => {
+  if (n < 0.5) {
+    return vec4(deep() * 2.5 + dome() * 0.018, veer() - 0.4)
+  }
+  if (n < 1.5) {
+    return vec4(dome() * 0.132, lens() / ratio())
+  }
+  if (n < 2.5) {
+    return vec4(deep() * 1.5 + lamp() * 0.045, sweep())
+  }
+  if (n < 3.5) {
+    const wide = 1 / (lens() * skyLens())
+    return vec4(wide, veer() - gate().x * ratio() * wide, -gate().y * wide, drift() * 1.5)
+  }
+  if (n < 4.5) {
+    return vec4(vec2(ratio(), -gate().x * ratio()) / lens(), vec2(1, -gate().y) / lens())
+  }
+  if (n < 5.5) {
+    return vec4(deep() * 2.4 + dome() * 0.04, 0)
+  }
+  if (n < 6.5) {
+    return vec4((composer.xy + composer.zw) * 0.5 * size, (composer.zw - composer.xy) * 0.5 * size - 18)
+  }
+  return vec4(step(900, size.x) * 0.66, step(0.1, composer.z) * 0.6, game.at(vec2(1, 0)).y * 0.12, 0)
+}
+
+const sky = shapes({ count: 4, instances: 1, cover: 0.4635, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
+  // Is it the silver night, with a moon? How much smaller than its picture is the town? How bright does the whale shine?
+  return {
+    at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : gate().y * 2 - 1.002),
+    a: vec4(max(1 - abs(mod(game.at(vec2(1, 0)).x, 5) - 4), 0), max(log(1140 / res.y) * 1.4427, 0), 0.275 + 0.01 * sin(time * 0.4), fract(time / 190 + 0.33) * 2.4 - 1),
+  }
 }, s => {
-  const d = vec2(look(s.uv) / skyLens())
-  const x = d.x + turn()
-  const y = max(d.y, 0)
+  const place = game.at(vec2(80, 0))
+  const x = s.uv.x * ratio() * clamp(place.x, 0.9, 1.25) + clamp(place.y, -3, 3)
+  const y = max(s.uv.y * clamp(place.x, 0.9, 1.25) + clamp(place.z, -1, 0), 0)
   const dark = deep()
   const light = dome()
-  const warm = vec3(lamp() * vec3(1, 1.2, 1.5) + 0.02)
   const cool = cold()
   const air = airOf(x, y, dark, light)
   // Low clouds, lit from below.
@@ -945,86 +1037,83 @@ const sky = shapes({ count: 4, instances: 1, cover: 0.51, draw: 'strip', into: s
   const one = smoke.sample(vec2(x * lift * 0.12 + time * 0.002, lift * 0.16 + time * 0.004)).x
   const two = smoke.sample(vec2(x * lift * 0.31 - time * 0.003 + 0.3, lift * 0.4 + time * 0.007)).y
   const thick = smoothstep(0.25, 0.95, one * 0.75 + two * 0.35)
-  const under = (0.1 + 0.9 * exp(-sq((x - 0.4) / 0.55))) * exp(-y * 2.2)
-  let color = vec3(air * 0.8 + (dark * 1.1 + light * under * 0.15) * thick)
+  const under = (0.1 + 0.9 * exp(-sq((x - 0.4) * 1.818))) * exp(-y * 2.2)
+  let color = vec3(air * 0.8 + (dark * 1.1 + light * (under * 0.15)) * thick)
   // In the silver night there is a moon behind the clouds.
   const mr = length(vec2(x + 0.42, y - 0.3))
   const seas = smoke.sample(vec2(x * 2.6 + 0.14, y * 3.4), 0).x
   const moon = (smoothstep(0.029, 0.026, mr) * (0.44 - 0.26 * smoothstep(0.3, 0.62, seas) - 180 * mr * mr) + exp(-mr * 16) * 0.13 + exp(-mr * 4) * 0.05) * (1 - 0.8 * thick) * s.a.x
   // A whale made of light, high above the bay: it comes from behind the towers and swims to the left.
-  const wx = (x - 1 + fract(time / 190 + 0.33) * 2.4) / 0.31
-  const wy = (y - 0.275 - 0.01 * sin(time * 0.4)) / 0.174
+  const wx = (x + s.a.w) * 3.226
+  const wy = (y - s.a.z) * 5.747
   let ghost = 0
-  if (abs(wx) < 1 && abs(wy) < 1) {
+  if (max(abs(wx), abs(wy)) < 1) {
     const w = whale.sample(vec2(wx, wy + (0.02 + 0.09 * smoothstep(-0.2, 1, wx)) * sin(time * 0.7 - wx * 1.7)) * 0.5 + 0.5)
-    ghost = (w.x * 0.5 + w.y * 0.7) * (0.88 + 0.12 * cos(y * 1100)) * smoothstep(1, 0.85, max(abs(wx), abs(wy)))
+    ghost = (w.x * 0.1 + w.y * 0.14) * (0.88 + 0.12 * cos(y * 1100)) * smoothstep(1, 0.85, max(abs(wx), abs(wy)))
   }
-  color = vec3(color + cool * ghost * 0.2 + vec3(0.8, 0.9, 1) * moon)
+  color = vec3(color + cool * ghost + vec3(0.8, 0.9, 1) * moon)
   // The town, in its own haze.
-  const blur = max(log(1300 / res.y) * 1.4427, 0)
-  const tx = ((x - WEST) / WIDE * 2 + 0.01) / 1.02
-  const ty = clamp(y / HIGH, 0.003, 0.997) * 0.5
-  const t = x > WEST + WIDE * 0.5 ? town.sample(vec2(tx - 1 / 1.02, ty + 0.5), blur) : town.sample(vec2(tx, ty), blur)
-  color = vec3(color * t.w + air * (t.z * t.z * 3) + warm * (t.x * t.x) + cool * (t.y * t.y))
+  const far = clamp((x - WEST) * (2 / WIDE), 0.001, 1.999)
+  const t = town.sample(vec2(far, (clamp(y * (1 / HIGH), 0.003, 0.997) + far) * 0.5), s.a.y)
+  color = vec3(color * t.w + air * (t.z * t.z * 3) + (lamp() * vec3(1, 1.2, 1.5) + 0.02) * (t.x * t.x) + cool * (t.y * t.y))
   return vec4(color, 1)
 })
 
 // 0-9 the lamps, five on the right and five pairs between the roads, from far to near. 10-14 red lights on the towers.
-const street = shapes({ count: 4, instances: 15, cover: 0.73, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const street = shapes({ count: 4, instances: 15, cover: 0.346, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2)
   const cy = floor(v / 2)
   if (i > 9.5) {
     const xs = [0.485, 0.612, 0.315, 0.69, 0.215]
     const ys = [0.447, 0.373, 0.337, 0.224, 0.254]
     const n = i - 10
-    const at = unlook(vec2(vec2(xs[n]! - turn(), ys[n]!) * skyLens()))
+    const at = unlook(vec2(vec2(xs[n]! - veer(), ys[n]!) * skyLens()))
     const wide = 0.012
     return { at: vec2((at.x + (cx * 2 - 1) * wide / ratio()) * 2 - 1, (at.y + (cy * 2 - 1) * wide) * 2 - 1), a: vec4(cx * 2 - 1, cy * 2 - 1, 0.6 + 0.4 * sin(time * 1.1 + n * 1.7), 2), b: vec4(1, 0.05, 0.02, 0) }
   }
+  // From the horizon up: what is lower lies behind the road.
   const p = postOf(i)
-  const x = mix(p.w > 0.5 ? -6.2 : -1.25, 6.2, cx)
-  const y = 1.6 + cy * 11
-  return { at: vec2(project(p.x + x * p.y, y, p.z) * 2 - 1), a: vec4(x, y, p.z, p.w), b: vec4(lamp(), lampLight(p.z)), hide: lampLight(p.z) < 0.01 }
+  const at = vec2(clamp(project(p.x + mix(p.w > 0.5 ? -5.85 : -0.95, 5.85, cx) * p.y, EYE + cy * 10.2, p.z), 0, 1))
+  const spot = spotAt(at, p.z)
+  return { at: vec2(at * 2 - 1), a: vec4((spot.x - p.x) * p.y - 2.45, spot.y - 8.96, p.z / size.y * 5 + 0.05, p.w), b: vec4(lamp(), lampLight(p.z)), hide: lampLight(p.z) < 0.03 }
 }, s => {
   if (s.a.w > 1.5) {
     const r = length(s.a.xy)
     return vec4(s.b.rgb * (exp(-r * r * 60) * 4 + exp(-r * 5) * 0.4 * (1 - r)) * s.a.z * step(r, 1), 0)
   }
   // A post at the edge of the road has one lamp, a post in the middle has two.
-  const x = (s.a.w > 0.5 ? abs(s.a.x) : s.a.x) - 2.45
-  const y = s.a.y - 8.96
-  const soft = s.a.z / size.y * 5 + 0.05
-  const bulb = smoothstep(1 + soft, 1 - soft, length(vec2(x / 0.46, y / 0.09)))
+  const x = s.a.w > 0.5 ? abs(s.a.x + 2.45) - 2.45 : s.a.x
+  const y = s.a.y
+  const bulb = smoothstep(1 + s.a.z, 1 - s.a.z, length(vec2(x * 2.174, y * 11.11)))
   const r = length(vec2(x, y))
   const edge = smoothstep(3.7, 1.5, max(x, x * (s.a.w - 1))) * smoothstep(3.5, 1.6, y) * smoothstep(-7.3, -5, y)
   const halo = exp(-r * 1.5) * 0.55 + 0.05 * exp(-r * 0.45)
-  const cone = exp(-sq(x / (0.5 - min(y, 0) * 0.42))) * exp(min(y, 0) * 0.3) * step(y, 0) * 0.11
+  const below = min(y, 0)
+  const cone = exp(below * 0.3 - sq(x / (0.5 - below * 0.42))) * step(y, 0) * 0.11
   return vec4(vec3(s.b.rgb * ((halo + cone) * edge) + (s.b.rgb * 0.7 + 0.3) * bulb * 9) * s.b.a, 0)
 })
 
-// The upper picture at a quarter of its size, folded at the horizon, for the wet road to mirror. Kept as a square root.
-const fold = buffer({ scale: 0.25, filter: 'mipmap' }, p => {
+// The upper picture of the last frame at a quarter of its size, folded at the horizon, for the wet road to mirror. Kept as a square root.
+const fold: Buffer = buffer({ scale: 0.25, filter: 'mipmap' }, p => {
   const d = look(p.uv)
   const at = unlook(vec2(d.x, max(abs(d.y), 0.004)))
-  const o = vec2(1 / res)
-  const sum = vec3(stage.sample(vec2(at.x - o.x * 0.25, at.y - o.y * 0.25)).rgb + stage.sample(vec2(at.x + o.x * 0.25, at.y - o.y * 0.25)).rgb + stage.sample(vec2(at.x - o.x * 0.25, at.y + o.y * 0.25)).rgb + stage.sample(vec2(at.x + o.x * 0.25, at.y + o.y * 0.25)).rgb)
   // The lamps themselves are left out: their long images are drawn one by one.
-  return vec4(sqrt(vec3(min(sum, vec3(2.4, 2.4, 2.4)) / 16)), 1)
+  return vec4(sqrt(vec3(min(quarter.sample(at).rgb, vec3(0.6, 0.6, 0.6)) / 4)), 1)
 })
 
-// The same, drawn out up and down: how rough asphalt mirrors it.
-const smear = buffer({ scale: 0.25 }, p => {
-  const d = look(p.uv)
-  const y = max(abs(d.y), 0.006)
+// The same, drawn out up and down: how rough asphalt mirrors it, from the horizon (below) to the lower edge of the window (above).
+const smear = buffer({ size: [480, 152] }, p => {
+  const d = look(vec2(p.uv.x, gate().y * (1 - p.uv.y)))
+  const y = max(-d.y, 0.006)
   // Each row looks at its own places; two rows together show no steps.
   const phase = mod(p.cell.y, 4) / 4
-  const blur = clamp(log(y * res.y * 0.05) * 1.4427, 0, 2.5)
+  const blur = clamp(log(y * size.y * 0.0125) * 1.4427, 0, 2.5)
   let sum = vec3(0, 0, 0)
   let all = 0
-  for (let i = 0; i < 24; i++) {
-    const k = (i + phase) / 12 - 1
+  for (let i = 0; i < 16; i++) {
+    const k = (i + phase) / 8 - 1
     const w = exp(-k * k * 1.8)
-    const at = unlook(vec2(d.x + (mod(i, 3) - 1) * 0.003, y * exp(k * 1.25)))
+    const at = unlook(vec2(d.x + (mod(i, 3) - 1) * 0.014, y * exp(k * 1.25)))
     const c = fold.sample(vec2(at.x, min(at.y, 0.99)), blur).rgb
     sum = vec3(sum + c * c * w)
     all += w
@@ -1036,75 +1125,84 @@ const smear = buffer({ scale: 0.25 }, p => {
 
 // Where a look crosses a wall beside the road: how far ahead, and how high.
 const wall = (dx: number, down: number, curve: number, k: number): vec2 => {
-  const under = dx + sqrt(max(dx * dx - 4 * curve * k, 0))
-  const z = under > 0.0001 ? 2 * k / under : 9999
+  const z = 2 * k / max(dx + sqrt(max(dx * dx - 4 * curve * k, 0)), 0.0001)
   return vec2(z, EYE - down * z)
 }
 
-const ground = shapes({ count: 4, instances: 1, cover: 0.57, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? gate().y * 2 - 0.999 : -1) }
+const ground = shapes({ count: 4, instances: 1, cover: 0.5625, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  const at = vec2(mod(v, 2), v > 1.5 ? gate().y + 0.0005 : 0)
+  const d = look(at)
+  return {
+    at: at * 2 - 1,
+    // How far aside and down you look; the same place above the horizon; the golden trails at full speed.
+    a: vec4(d.x, -d.y, gate().y * 2 - at.y, fast() * (1 - 0.95 * sweep())),
+    // How much the marks between the lanes stay apart, the water stirs, the grain melts; the place in the picture that is drawn out.
+    b: vec4(smoothstep(80, 45, game.at(vec2(4, 0)).x), 1 - 0.85 * smoothstep(0.5, 3, drift()), drift() * 1.5, 1 - at.y / gate().y),
+  }
 }, s => {
-  const d = look(s.uv)
   const me = game.at(vec2(2, 0))
-  const run = game.at(vec2(4, 0))
   const way = game.at(vec2(5, 0)).x
-  const curve = bend()
-  const down = max(-d.y, 0.0015)
-  const z = EYE / down
-  const x = me.z + d.x * z - curve * z * z
-  const right = wall(d.x, down, curve, 7.7 - me.z)
-  const left = wall(-d.x, down, -curve, me.z + 6)
+  const haze = game.at(vec2(77, 0))
+  const glow = game.at(vec2(78, 0))
+  const wet = game.at(vec2(79, 0))
   const dark = deep()
   const warm = lamp()
-  const air = airOf(d.x + turn(), 0, dark, dome())
-  const pixel = z / size.y
+  const curve = bend()
+  const aim = s.a.x
+  const down = max(s.a.y, 0.0015)
+  const z = EYE / down
+  const x = me.z + (aim - curve * z) * z
+  const right = wall(aim, down, curve, 7.7 - me.z)
+  const left = wall(-aim, down, -curve, me.z + 6)
+  const outer = wall(-aim, down, -curve, me.z + 18.8)
+  const beyond = max(right.y, outer.y)
+  // 1 on the water of the harbour, which lies outside the walls.
+  const sea = step(0.7, beyond)
+  const fog = exp(-z * 0.004)
+  const air = vec3(haze.rgb + glow.rgb * exp(-sq((aim + haze.w) * 2)))
   // Asphalt: grain drawn out by the speed, ruts where the water stands, long pools.
   const along = way + z
-  const rough = smoke.sample(vec2(x / 9, along / 480), clamp(z * 0.02, 0, 3)).z
-  const pool = smoothstep(0.52, 0.66, smoke.sample(vec2(x / 17 + 0.2, along / 600), 2).w + 0.12 * exp(-sq((abs(mod(x + 1.65, LANE) - 1.65) - 0.8) / 0.3)))
-  const wave = vec2(smoke.sample(vec2(x / 2.4 + time * 0.03, z / 30 - time * 0.05), clamp(z * 0.05, 0, 4)).xy - 0.5)
+  const rough = smoke.sample(vec2(x * 0.1111, along * 0.0020833), clamp(z * 0.02 + s.b.z, 0, 5)).z
+  const pool = smoothstep(0.52, 0.66, smoke.sample(vec2(x * 0.0588 + 0.2, along * 0.0016667), 2).w + 0.12 * exp(-sq((abs(fract(x * (1 / LANE) + 0.5) - 0.5) - 0.2424) * 11)))
+  const ripple = sea > 0.5 ? vec2(aim * 1.5 + time * 0.01, z * 0.04762 - time * 0.02) : vec2(x * 0.4167 + time * 0.03, z * 0.03333 - time * 0.05)
+  const stir = sea > 0.5 ? vec2(0.02, 1.2) : vec2(vec2(0.03, 0.7) * s.b.y)
+  const wave = vec2((smoke.sample(ripple, min(sea > 0.5 ? z * 0.03 : z * 0.05 + 3, 4)).xy - 0.5) * stir)
   // What it mirrors: sharp in the pools, long and soft on the rest.
-  const at = unlook(vec2(d.x + wave.x * 0.03, down * (1 + wave.y * 0.7)))
-  const sharp = fold.sample(at).rgb
-  const far = unlook(vec2(d.x + (rough - 0.5) * 0.02, down))
-  const apart = 4 / res.y
-  const long = vec3((smear.sample(vec2(far.x, far.y - apart)).rgb + smear.sample(vec2(far.x, far.y + apart)).rgb) * 0.5)
-  const bare = vec3(mix(vec3(long * long * (0.65 + 0.7 * rough)), vec3(sharp * sharp), pool * 0.8 * smoothstep(0.42, 0.34, down)) * 4)
+  const sharp = fold.sample(vec2(s.uv.x + wave.x * glow.w, s.a.z + (down * wave.y + 0.004 * sea) * lens())).rgb
+  const far = s.uv.x + (rough - 0.5) * 0.02 * glow.w
+  const long = vec3((smear.sample(vec2(far, s.b.w - 1 / 152)).rgb + smear.sample(vec2(far, s.b.w + 1 / 152)).rgb) * 0.5)
+  const clear = vec3(sharp * sharp)
+  const soft = vec3(long * long)
+  const bare = vec3(mix(vec3(soft * (2.6 + 2.8 * rough)), vec3(clear * 4), pool * 0.8 * clamp(5.25 - down * 12.5, 0, 1)))
   // Dull light sinks into the asphalt, lamps do not.
   const strong = dot(bare, vec3(0.3, 0.5, 0.2))
-  const mirror = vec3(bare * (strong / (strong + 0.035) / (1 + strong * 1.3)) * (1 - 0.3 * game.at(vec2(1, 0)).z))
-  const facing = down / sqrt(1 + down * down + d.x * d.x)
-  const shine = 0.07 + 0.93 * pow(1 - facing, 4)
+  const steep = sq(sq(1 - down / sqrt(1 + down * down + aim * aim)))
   // Your headlights, and the pools of light below the lamps.
-  const beam = smoothstep(9, 17, z) * exp(-max(z - 15, 0) / 24) * exp(-sq((x - me.x) / (1.5 + 0.13 * z)))
-  const lit = vec3(vec3(1, 0.93, 0.82) * beam * 0.55 + warm * 0.05 + dark)
+  const beam = smoothstep(9, 17, z) * exp(-max(z - 15, 0) * 0.04167 - sq((x - me.x) / (1.5 + 0.13 * z)))
+  const lit = vec3(vec3(0.55, 0.5115, 0.451) * beam + warm * 0.05 + dark)
   // At full speed the images of the lamps melt into golden trails.
-  const lz = 10.96 / down
-  const spread = (d.x - curve * lz) * lz + me.z
-  const trail = (exp(-sq((spread - 5.85) / 2.6)) + 0.7 * exp(-sq((spread + 4.15) / 2.4)) + 0.5 * exp(-sq((spread + 9.05) / 3))) * smoothstep(12, 60, lz) * exp(-lz * 0.004) * fast()
+  const lz = z * 5.48
+  const spread = (aim - curve * lz) * lz + me.z
+  const trail = (exp(-sq((spread - 5.85) * 0.3846)) + 0.7 * exp(-sq((spread + 4.15) * 0.4167)) + 0.5 * exp(-sq((spread + 9.05) * 0.3333))) * smoothstep(20, 100, lz) * exp(-lz * 0.004) * s.a.w
   // Lines: solid at the edges, long soft marks between the lanes; the same on the road of those who come towards you.
   const over = abs(x < -6.4 ? x + 12.6 : x)
-  const mark = 0.5 + 0.5 * cos(along * TAU / 24)
-  const melt = smoothstep(80, 45, run.x) * exp(-z * 0.012)
-  const paint = smoothstep(0.085 + pixel, 0.085 - pixel, abs(over - 4.95)) + smoothstep(0.075 + pixel, 0.075 - pixel, abs(over - 1.65)) * mix(0.4, smoothstep(0.35, 0.75, mark), melt)
-  let color = vec3(warm * (trail * (0.02 + 0.18 * rough * rough)) + lit * (0.05 + 0.05 * rough) * (1 - pool * 0.7) + mirror * shine * (1 - 0.6 * paint) + lit * paint * (0.3 + 0.3 * smoothstep(12, 22, z)))
-  color = vec3(mix(air, color, exp(-z * 0.004)))
+  const mark = 0.5 + 0.5 * cos(along * (TAU / 24))
+  const fine = size.y * down * 0.25
+  const paint = clamp((0.085 - abs(over - 4.95)) * fine + 0.5, 0, 1) + clamp((0.075 - abs(over - 1.65)) * fine + 0.5, 0, 1) * mix(0.4, smoothstep(0.35, 0.75, mark), s.b.x * fog * fog * fog)
+  const mirror = strong / ((strong + 0.035) * (1 + strong * (1.3 + 2 * wet.w))) * (0.07 + 0.93 * steep) * (1 - 0.6 * paint) * (1 - 0.3 * game.at(vec2(1, 0)).z)
+  let color = vec3(warm * (trail * (0.02 + 0.18 * rough * rough)) + lit * ((0.05 + 0.05 * rough) * (1 - pool * 0.7) + paint * (0.3 + 0.3 * smoothstep(12, 22, z)) * (1 - 0.4 * wet.w)) + bare * mirror)
+  color = vec3(mix(air, color, fog))
   // Walls of wet concrete; outside lies the harbour, five metres lower.
-  const outer = wall(-d.x, down, -curve, me.z + 18.8)
-  const beyond = max(right.y, outer.y)
   const side = right.y > -0.1 ? right : outer.y > -0.1 ? outer : left
-  const near = side.x / size.y * 0.8
-  if (side.y > -near) {
-    const beams = exp(-sq((side.x - 26) / 16)) * 0.3
-    const high = clamp(side.y / 0.85, 0, 1)
-    const damp = smoke.sample(vec2((way + side.x) / 1200, high * 0.05 + 0.3), 2).x
-    const stone = vec3((dark * 1.5 + warm * 0.045 + vec3(1, 0.93, 0.82) * beams) * (0.1 + 0.16 * high * high) * (0.75 + 0.5 * damp) + warm * 0.055 * exp(-sq((high - 0.97) / 0.035)))
-    color = vec3(mix(color, vec3(mix(air, stone, exp(-side.x * 0.004))), smoothstep(-near, near, side.y) * smoothstep(0.85 + near, 0.85 - near, side.y)))
+  const edge = size.y * 0.625 / side.x
+  if (side.y * edge > -0.5) {
+    const high = clamp(side.y * 1.1765, 0, 1)
+    const damp = smoke.sample(vec2((way + side.x) * 0.00083333, high * 0.05 + 0.3), 2).x
+    const stone = vec3((wet.rgb + vec3(0.3, 0.279, 0.246) * exp(-sq((side.x - 26) * 0.0625))) * ((0.1 + 0.16 * high * high) * (0.75 + 0.5 * damp)) + warm * (0.055 * exp(-sq((high - 0.97) * 28.57))))
+    color = vec3(mix(color, vec3(mix(air, stone, exp(-side.x * 0.004))), clamp(side.y * edge + 0.5, 0, 1) * clamp((0.85 - side.y) * edge + 0.5, 0, 1)))
     if (beyond > 0.7) {
-      const swell = vec2(smoke.sample(vec2(d.x * 1.5 + time * 0.01, z / 21 - time * 0.02), clamp(z * 0.03, 0, 4)).xy - 0.5)
-      const sheen = fold.sample(unlook(vec2(d.x + swell.x * 0.02, down * (1 + swell.y * 1.2) + 0.004))).rgb
-      const water = vec3(dark * 0.7 + (sheen * sheen * 1.6 + long * long * 1.6) * (0.35 + 0.65 * pow(1 - facing, 4)))
-      color = vec3(mix(color, vec3(mix(air, water, exp(-z * 0.008))), smoothstep(0.85 - near, 0.85 + near, beyond)))
+      const water = vec3(dark * 0.7 + (clear + soft) * (0.56 + 1.04 * steep))
+      color = vec3(mix(color, vec3(mix(air, water, fog * fog)), clamp((beyond - 0.85) * edge + 0.5, 0, 1)))
     }
   }
   return vec4(color, 1)
@@ -1118,11 +1216,14 @@ const carOf = (i: number): vec4 => {
   const row = floor(run / ROWGAP) + 7 - floor(i / 2)
   const z = row * ROWGAP - run
   const seed = mod(row, 990) * 2 + mod(i, 2)
-  const pick = noise(seed, 11)
+  // Beside a lorry there is only room for a small car.
+  const own = noise(seed, 11)
+  const pick = noise(seed + 1 - 2 * mod(i, 2), 11) > max(own, 0.87) ? min(own, 0.69) : own
   const x = lane(row, mod(i, 2))
-  // Drive into one, and it is pushed aside.
+  // Drive into one, and it is thrown aside; one that you graze gives way.
   const side = sideFrom(x)
-  const push = side * max(2.15 - side * (x - game.at(vec2(2, 0)).x), 0) * smoothstep(AWAY + 7, AWAY + 2.5, z)
+  const thrown = game.at(vec2(4, 0)).w * smoothstep(0, 0.12, game.at(vec2(3, 0)).y) * step(z, AWAY + 5)
+  const push = side * max(2.15 - side * (x - game.at(vec2(2, 0)).x), 0) * max(smoothstep(AWAY + 4.7, AWAY + 1.5, z), thrown)
   return vec4(x + push, z, pick < 0.45 ? 0 : pick < 0.7 ? 1 : pick < 0.87 ? 2 : 3, seed)
 }
 
@@ -1135,7 +1236,7 @@ const paintOf = (seed: number, m: number): vec3 => {
 // From which side a car is seen, as a place in the list of twelve pictures; below 0 it is seen from the other side.
 const keyOf = (c: vec4): number => {
   const a = (c.x - game.at(vec2(2, 0)).z) / c.y - bend() * c.y
-  return sign(a) * min(11 * pow(abs(a) / 0.87, 0.714), 10.98)
+  return sign(a) * min(11 * pow(max(abs(a) / 0.87, 0.0001), 0.714), 10.98)
 }
 
 // A look that crosses the picture of a car at x (metres aside, at the distance of its middle; c and n: cosine and sine of the side from which it is seen).
@@ -1161,6 +1262,7 @@ const fleetAt = (q: vec3, t: vec4, m: number, k: number, blur: number): vec4 => 
   return fleet.sample(vec2((mod(k, 6) + clamp(u, 0.01, 0.99)) / 6, (m * 2 + floor(k / 6) + clamp(v, 0.01, 0.99)) / 8), blur)
 }
 
+// A corner of its picture in the window: cx -1 left, 1 right; y metres above the road.
 const seat = (c: vec4, key: number, cx: number, y: number): vec2 => {
   const side = sideOf(abs(key))
   const f = frameOf(sizeOf(c.z), side)
@@ -1173,50 +1275,198 @@ const footOf = (c: vec4): number => {
   return EYE - EYE * c.y / max(c.y - 2.4, 1.6)
 }
 
-const cars = shapes({ count: 4, instances: 14, cover: 1.32, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const c = carOf(i)
-  const key = keyOf(c)
-  const side = sideOf(abs(key))
-  const f = frameOf(sizeOf(c.z), side)
-  const cx = mod(v, 2) * 2 - 1
-  const cy = floor(v / 2)
-  const rise = max(footOf(c) - (EYE - EYE * side.y / (side.y - 2.4)), 0) * smoothstep(5, 9, c.y)
-  const seen = smoothstep(210, 180, c.y) * smoothstep(4.4, 6.6, c.y)
-  // A car that leaves the window is cut at its edge.
-  const low = seat(c, key, -1, f.z + rise)
-  const high = seat(c, key, 1, f.w + rise)
-  const at = vec2(clamp(mix(low, high, vec2(cx * 0.5 + 0.5, cy)), 0, 1))
-  const part = vec2((at - low) / max(high - low, 0.00001))
-  return { at: vec2(at * 2 - 1), a: vec4((part.x * 2 - 1) * sign(key), part.y, c.z, abs(key)), b: vec4(paintOf(c.w, c.z), c.y * sign(seen - 0.001)), hide: seen < 0.001 || c.x > 40 }
-}, s => {
-  // Which spot of the car is it: on its tail, or on the side that shows? Then both neighbouring pictures agree.
-  const body = sizeOf(s.a.z)
-  const side = sideOf(s.a.w)
-  const f = frameOf(body, side)
+// Its picture is taken from farther away: this much it is lifted, so that the wheels stand on the road.
+const liftOf = (c: vec4, side: vec2): number => {
+  return max(footOf(c) - (EYE - EYE * side.y / (side.y - 2.4)), 0) * smoothstep(5, 9, c.y)
+}
+
+// Where the small pictures of a model begin in their table, how wide and how high each is.
+const nookOf = (m: number): vec4 => {
+  const all = [vec4(0, 0, 0.125, 0.228), vec4(0.5, 0, 0.125, 0.228), vec4(0, 0.228, 0.25, 0.243), vec4(0, 0.471, 0.25, 0.367)]
+  return all[floor(m)]!
+}
+
+// Below: the cars far away, four sides each (0 to 12 degrees). Above: ten digits, as distances to their lines.
+const small = buffer({ size: [480, 272], once: true, filter: 'mipmap' }, p => {
+  if (p.uv.y > 0.838) {
+    return vec4(glyph(floor(p.uv.x * 10), (fract(p.uv.x * 10) - 0.5) * 1.05, ((p.uv.y - 0.838) / 0.162 - 0.5) * 1.4), 0, 0, 1)
+  }
+  const m = p.uv.y > 0.471 ? 3 : p.uv.y > 0.228 ? 2 : floor(p.uv.x * 2)
+  const nook = nookOf(m)
+  const gx = (p.uv.x - nook.x) / nook.z
+  const shape = sizeOf(m)
+  const side = vec2(floor(gx) * 0.07, 14)
+  const f = frameOf(shape, side)
   const n = sin(side.x)
   const o = cos(side.x)
-  const x = f.x + s.a.x * f.y
-  const h = mix(f.z, f.w, s.a.y)
-  const lean = cabinOf(s.a.z)
-  const rise = max(EYE + (h - EYE) * (1 - body.x / side.y) - body.z, 0)
-  const rear = body.x - (lean.x + lean.y * rise) * step(0.01, rise)
-  const back = aside(x, side.y, o, n, rear) < -body.y ? clamp(behind(x, side.y, o, n, body.y), -body.x, body.x) : rear
+  const x = f.x + (fract(gx) * 2 - 1) / 0.95 * f.y
+  const h = mix(f.z, f.w, (p.uv.y - nook.y) / nook.w)
+  // Which spot of the car is it: on its tail, or on the side that shows?
+  const lean = cabinOf(m)
+  const rise = max(EYE + (h - EYE) * (1 - shape.x / side.y) - shape.z, 0)
+  const rear = shape.x - (lean.x + lean.y * rise) * step(0.01, rise)
+  const back = aside(x, side.y, o, n, rear) < -shape.y ? clamp(behind(x, side.y, o, n, shape.y), -shape.x, shape.x) : rear
   const across = aside(x, side.y, o, n, back)
   const q = vec3(across, EYE + (h - EYE) * (side.y + across * n - back * o) / side.y, -back)
-  const k = floor(s.a.w)
-  const z = s.b.w
-  // Far away several points of the sheet fall on one of the window. Very close it is the other way round: then the car goes soft, as anything that rushes past a camera.
-  const grain = log(170 * z / (f.y * res.y * lens())) * 1.4427
-  const blur = grain > 0 ? min(grain, 4) : clamp(-grain * 1.4 - 1, 0, 1.4)
-  const t = vec4(mix(fleetAt(q, body, s.a.z, k, blur), fleetAt(q, body, s.a.z, k + 1, blur), fract(s.a.w)))
-  const c = vec3(t.rgb / max(t.a, 0.01))
+  const key = 11 * pow(max(side.x / 0.87, 0.0001), 0.714)
+  const k = floor(key)
+  const inner = step(abs(fract(gx) - 0.5), 0.49)
+  return vec4(mix(fleetAt(q, shape, m, k, 2.2), fleetAt(q, shape, m, k + 1, 2.2), fract(key)) * inner)
+})
+
+const digit = (x: number, y: number, value: number, count: number): number => {
+  const col = floor(x)
+  if (col < 0 || col >= count || y < -0.2 || y > 1.2) {
+    return 1
+  }
+  const n = mod(floor(value / pow(10, count - 1 - col) + 0.0005), 10)
+  return small.sample(vec2((n + clamp(fract(x), 0.02, 0.98)) / 10, 0.838 + 0.162 * clamp((y - 0.5) / 1.4 + 0.5, 0.02, 0.98)), 0).x
+}
+
+// The light on a car, so that its picture only has to be multiplied by it: 0 the shadows, how much its bright and dark parts come nearer to each other;
+// 1 the paint, the lamps; 2 the rest; 3 the haze in front of it, how much of it is seen.
+const tintCell = (n: number): vec4 => {
+  const c = carOf(floor(n / 4))
+  const part = mod(n, 4)
+  const z = c.y
+  const clear = exp(-z * 0.004)
+  const quick = 1 - 0.6 * fast()
   // Close by everything rushes past: there it stays dark and calm.
   const beam = smoothstep(8, 20 + 16 * fast(), z) * exp(-max(z - 20, 0) / 40)
   const rush = smoothstep(5, 20 + 26 * fast(), z)
-  const color = vec3((deep() * 1.4 + dome() * 0.02) * (0.04 + c.x * c.x * 0.6) + s.b.rgb * c.x * c.x * (0.05 + 0.5 * beam * (1 - 0.6 * fast())) + (dome() * 0.6 + lamp() * 0.3 + 0.1) * c.y * c.y * (0.2 + (0.18 * rush + beam * 0.12) * (1 - 0.6 * fast())) + vec3(1, 0.035, 0.015) * c.z * c.z * (0.5 + 1.9 * rush) * (1 - 0.5 * fast()))
-  const far = exp(-z * 0.004)
-  const seen = smoothstep(210, 180, z) * smoothstep(4.4, 6.6, z) * t.a
-  return vec4(vec3(mix(vec3(airOf(look(s.uv).x + turn(), 0, deep(), dome())), color, far)) * seen, seen)
+  const base = vec3((deep() * 1.4 + dome() * 0.02) * clear)
+  if (part < 0.5) {
+    return vec4(base * 0.04, 8 * smoothstep(50, 20, z) / clear)
+  }
+  if (part < 1.5) {
+    return vec4(base * 0.6 + paintOf(c.w, c.z) * ((0.05 + 0.5 * beam * quick) * clear), (0.5 + 1.9 * rush) * (1 - 0.5 * fast()) * clear)
+  }
+  if (part < 2.5) {
+    return vec4((dome() * 0.6 + lamp() * 0.3 + 0.1) * ((0.2 + (0.18 * rush + beam * 0.12) * quick) * clear), 0)
+  }
+  const x = (c.x - game.at(vec2(2, 0)).z) / z + bend() * z
+  // It is gone before its tail comes too close to the camera.
+  return vec4(airOf(x + veer(), 0, deep(), dome()) * (1 - clear), smoothstep(210, 180, z) * smoothstep(3, 4.2, z - sizeOf(c.z).x))
+}
+
+// A spot of a car, a metres aside of its middle and b behind it: where it is seen from one side; where it is in the picture from another side; how much larger that one shows it.
+const fitOf = (a: number, b: number, side: vec2, other: vec2, f: vec4): vec3 => {
+  const near = side.y + a * sin(side.x) - b * cos(side.x)
+  const zoom = other.y / (other.y + a * sin(other.x) - b * cos(other.x))
+  return vec3((a * cos(side.x) + b * sin(side.x)) * side.y / near, ((a * cos(other.x) + b * sin(other.x)) * zoom - f.x) / f.y * 0.5 + 0.5, near / side.y * zoom / (f.w - f.z))
+}
+
+// The two nearest cars, as numbers for closeAt(). They are shown by the nearest picture of the sheet, with its tail and its flank fitted to the side from which the car is seen, each by a straight line.
+const closeCell = (n: number): vec4 => {
+  const c = carOf(12 + floor(n / 5))
+  const part = mod(n, 5)
+  const key = keyOf(c)
+  const side = sideOf(abs(key))
+  const shape = sizeOf(c.z)
+  const k = floor(abs(key) + 0.5)
+  const other = sideOf(k)
+  const f = frameOf(shape, other)
+  // From the window to metres at the distance of the car.
+  const metre = c.y / lens()
+  const wide = (key < 0 ? -1 : 1) * cos(side.x)
+  const span = wide * ratio() * metre
+  const from = wide * (game.at(vec2(2, 0)).z - c.x - bend() * c.y * c.y - gate().x * ratio() * metre)
+  const ground = -gate().y * metre - liftOf(c, side)
+  // The corner between the tail and the flank, the other end of each, and the top of the rear window.
+  const corner = fitOf(-shape.y, shape.x, side, other, f)
+  const right = fitOf(shape.y, shape.x, side, other, f)
+  const left = fitOf(-shape.y, -shape.x, side, other, f)
+  const lean = cabinOf(c.z)
+  const roof = shape.w - shape.z
+  const top = fitOf(0, shape.x - lean.x - lean.y * roof, side, other, f)
+  const tail = vec2((right.yz - corner.yz) / (right.x - corner.x))
+  const flank = vec2((corner.yz - left.yz) / (corner.x - left.x))
+  const way = flank.x < tail.x ? -1 : 1
+  if (part < 0.5) {
+    return vec4(way * tail.x * span, way * (corner.y + tail.x * (from - corner.x)), way * (top.y - corner.y - tail.x * (top.x - corner.x)) / roof, way)
+  }
+  if (part < 1.5) {
+    const near = 1 - shape.x / side.y
+    return vec4(way * flank.x * span, way * (corner.y + flank.x * (from - corner.x)), metre * near, ground * near + EYE - shape.z)
+  }
+  if (part < 2.5) {
+    return vec4(metre, ground, (EYE - f.z) / (f.w - f.z), mod(k, 6))
+  }
+  if (part < 3.5) {
+    return vec4(corner.z + tail.y * (from - corner.x), tail.y * span, flank.y - tail.y, c.z * 2 + floor(k / 6))
+  }
+  return vec4(span, from - corner.x, 0, 0)
+}
+
+const closeAt = (uv: vec2, n: number, blur: number): vec4 => {
+  const a = game.at(vec2(n, 0))
+  const b = game.at(vec2(n + 1, 0))
+  const c = game.at(vec2(n + 2, 0))
+  const d = game.at(vec2(n + 3, 0))
+  const e = game.at(vec2(n + 4, 0))
+  const rise = max(uv.y * b.z + b.w, 0)
+  const u = a.w * min(uv.x * a.x + a.y + a.z * rise, uv.x * b.x + b.y)
+  const v = (uv.y * c.x + c.y) * (d.x + d.y * uv.x + d.z * min(uv.x * e.x + e.y, 0)) + c.z
+  return fleet.sample(vec2((clamp(c.w, 0, 5) + clamp(u, 0.01, 0.99)) * (1 / 6), (clamp(d.w, 0, 7) + clamp(v, 0.01, 0.99)) * 0.125), clamp(blur, 0, 4))
+}
+
+// A car no nearer than 30 metres: two of its small pictures, and how much of the second.
+const cars = shapes({ count: 8, instances: 14, cover: 0.565, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  const c = carOf(i)
+  const key = keyOf(c)
+  const side = sideOf(abs(key))
+  const shape = sizeOf(c.z)
+  const f = frameOf(shape, side)
+  const lift = liftOf(c, side)
+  const low = seat(c, key, -1, f.z + lift)
+  const high = seat(c, key, 1, f.w + lift)
+  // The outline of a box of its size, cut at the edges of the window: from the front end of the flank it grows up to the corner of the tail.
+  const o = cos(side.x)
+  const n = sin(side.x)
+  const near = side.y / (side.y - shape.y * n - shape.x * o)
+  const away = side.y / (side.y - shape.y * n + shape.x * o)
+  const corner = ((shape.x * n - shape.y * o) * near - f.x) / f.y * 0.5 + 0.5
+  const foot = max((EYE - EYE * away - 0.05 - f.z) / (f.w - f.z), 0.001)
+  const head = shape.w > EYE ? (EYE + (shape.w - EYE) * away + 0.07 - f.z) / (f.w - f.z) : 0.999
+  const bottom = clamp(-low.y / (high.y - low.y), 0, 1)
+  const top = clamp((1 - low.y) / (high.y - low.y), 0, 1)
+  const one = corner * clamp((top - head) / (1 - head), 0, 1)
+  const two = corner * clamp((foot - bottom) / foot, 0, 1)
+  const column = floor(v / 2)
+  const from = key < 0 ? high.x : low.x
+  const to = key < 0 ? low.x : high.x
+  const x = clamp(mix(from, to, column < 0.5 ? 0 : column < 1.5 ? min(one, two) : column < 2.5 ? max(one, two) : 1), 0, 1)
+  const across = (x - from) / (to - from)
+  const y = mod(v, 2) > 0.5 ? min(top, head + (1 - head) * across / corner) : max(bottom, foot * (1 - across / corner))
+  // Far away several points of the picture fall on one of the window. Very close it is the other way round: then the car goes soft, as anything that rushes past a camera.
+  const grain = log((i < 11.5 ? 26 : 170 / f.y) * c.y / (res.y * lens())) * 1.4427
+  const blur = i < 11.5 ? max(grain, 0) : grain > 0 ? min(grain, 4) : clamp(-grain * 1.4 - 0.7, 0, 1.4)
+  const nook = nookOf(c.z)
+  const turned = min(side.x / 0.07, 2.999)
+  const place = floor(turned) + 0.5 + (across - 0.5) * 0.95
+  return {
+    at: vec2(x, mix(low.y, high.y, y)) * 2 - 1,
+    a: vec4(nook.x + place * nook.z, nook.y + y * nook.w, nook.x + (place + 1) * nook.z, fract(turned)),
+    b: vec4(i, blur, 0, 0),
+    hide: game.at(vec2(14 + i * 4, 0)).w < 0.02 || c.x > 40,
+  }
+}, s => {
+  const i = floor(s.b.x + 0.5)
+  const shade = game.at(vec2(11 + i * 4, 0))
+  const paint = game.at(vec2(12 + i * 4, 0))
+  const rest = game.at(vec2(13 + i * 4, 0))
+  const air = game.at(vec2(14 + i * 4, 0))
+  let t = vec4(0, 0, 0, 0)
+  if (i < 11.5) {
+    t = vec4(mix(small.sample(s.a.xy, s.b.y), small.sample(s.a.zy, s.b.y), s.a.w))
+  } else {
+    t = i < 12.5 ? closeAt(s.uv, 67, s.b.y) : closeAt(s.uv, 72, s.b.y)
+  }
+  const q = vec3(t.rgb * (1 / max(t.a, 0.01)))
+  const body = vec3(shade.rgb + paint.rgb * (q.x * q.x) + rest.rgb * (q.y * q.y))
+  const seen = air.w * t.a
+  // Close by, its bright and its dark parts come nearer to each other: they pass too quickly to be seen one by one.
+  return vec4(body * (seen / (1 + dot(body, vec3(0.2, 0.7, 0.1)) * shade.w)) + (vec3(1, 0.035, 0.015) * (paint.w * q.z * q.z) + air.rgb) * seen, seen)
 })
 
 // The cars that come towards you, in two lanes: place, distance.
@@ -1240,7 +1490,7 @@ const stance = (): vec3 => {
 }
 
 // 0-9 the iron of the lamp posts, 10-19 their arms. 20-23 those who come towards you. What the cars leave on the wet road: 24-27 those, 28-41 the others, 42 yours; 43-57 the lamps. 58-89 drops that hit the road.
-const traces = shapes({ count: 4, instances: 90, cover: 1.01, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const traces = shapes({ count: 4, instances: 90, cover: 0.5525, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2)
   if (i < 19.5) {
@@ -1249,16 +1499,16 @@ const traces = shapes({ count: 4, instances: 90, cover: 1.01, draw: 'strip', int
     const pole = step(i, 9.5)
     // Close by, the speed draws the iron out: wider and see-through.
     const dash = abs(p.x - game.at(vec2(2, 0)).z) * game.at(vec2(4, 0)).x / 90 / p.z
-    const x = pole > 0.5 ? cx * (0.1 - cy * 0.03 + thin + dash) : mix(-3.2 * p.w, 3.2, cx * 0.5 + 0.5)
-    const y = pole > 0.5 ? 0.8 + cy * 7.6 : 7.9 + cy * 1.5
-    return { at: vec2(project(p.x + x * p.y, y, p.z) * 2 - 1), a: vec4(pole > 0.5 ? cx * 1.4 : x, y, 9 - pole, thin * 2 + 0.01), b: vec4(lampLight(p.z) * (1 - 0.5 * fast()), pole > 0.5 ? 0.1 / (0.1 + dash) : 0.2 / (0.2 + dash), 0, 0), hide: lampLight(p.z) < 0.01 }
+    const y = min(pole > 0.5 ? 0.8 + cy * 7.6 : 8.24 - thin * 2.1 + cy * (0.9 + thin * 4.2), (1 - gate().y) / lens() * p.z + EYE)
+    const x = pole > 0.5 ? cx * (0.1 - (y - 0.8) * 0.004 + thin + dash) : mix(-3.2 * p.w, 3.2, cx * 0.5 + 0.5)
+    return { at: vec2(project(p.x + x * p.y, y, p.z) * 2 - 1), a: vec4(pole > 0.5 ? cx * 1.4 : x, y, 9 - pole, 0.5 / (thin * 2 + 0.01)), b: vec4(lampLight(p.z) * (1 - 0.5 * fast()) * (pole > 0.5 ? 0.1 / (0.1 + dash) : 0.2 / (0.2 + dash)), 0, 0, 0), hide: lampLight(p.z) < 0.01 }
   }
   if (i < 23.5) {
     const c = comer(i - 20)
     const seen = (1 - 0.8 * fast()) * smoothstep(325, 200, c.y) * smoothstep(16 + 16 * fast(), 30 + 30 * fast(), c.y)
     const wide = 1.5 + c.y * 0.012
     const mid = project(c.x, 0.7, c.y)
-    return { at: vec2((mid.x + cx * wide * lens() / c.y / ratio()) * 2 - 1, (mid.y + (cy * 2 - 1) * wide * 0.8 * lens() / c.y) * 2 - 1), a: vec4(cx * wide, (cy * 2 - 1) * wide * 0.8, 7, 0), b: vec4(seen, c.y, blurred(), 0), hide: seen < 0.01 }
+    return { at: vec2((mid.x + cx * wide * lens() / c.y / ratio()) * 2 - 1, (mid.y + (cy * 2 - 1) * wide * 0.8 * lens() / c.y) * 2 - 1), a: vec4(cx * wide, (cy * 2 - 1) * wide * 0.8, 7, 1 / wide), b: vec4(seen, 1 / (0.09 + c.y * 0.0016), 0.62 * (1 - blurred()), 1 / (1 + 4 * blurred())), hide: seen < 0.01 }
   }
   if (i > 57.5) {
     const beat = time * 4.5 + noise(i, 31)
@@ -1274,11 +1524,11 @@ const traces = shapes({ count: 4, instances: 90, cover: 1.01, draw: 'strip', int
     const n = i - 43
     const p = postOf(n < 4.5 ? n : 5 + mod(n, 5))
     const m = 10.96 / p.z
-    const down = mix(m * 0.2, m + 0.2, cy)
+    const down = mix(m * 0.2, min(m + min(0.12 + 0.84 * m, 0.2), gate().y / lens()), cy)
     const foot = project(p.x + (n < 4.5 || n > 9.5 ? -2.45 : 2.45), 8.96, p.z)
     const wide = 0.02 + 0.09 * down
-    const seen = lampLight(p.z) * smoothstep(24, 70, p.z) * (1 - fast())
-    return { at: vec2((foot.x + cx * wide * lens() / ratio()) * 2 - 1, (gate().y - down * lens()) * 2 - 1), a: vec4(cx, down, 3, m), b: vec4(lamp(), seen), hide: seen < 0.01 }
+    const seen = lampLight(p.z) * smoothstep(24, 70, p.z) * (1 - fast()) * (0.5 - 0.42 * sweep())
+    return { at: vec2((foot.x + cx * 0.68 * wide * lens() / ratio()) * 2 - 1, (gate().y - down * lens()) * 2 - 1), a: vec4(cx * 0.68, down, 3, m), b: vec4(seen, 1 / (0.05 + m * 0.35), 1 / (0.3 * m), 0), hide: seen < 0.005 }
   }
   const mine = step(41.5, i)
   const them = step(i, 27.5)
@@ -1286,99 +1536,105 @@ const traces = shapes({ count: 4, instances: 90, cover: 1.01, draw: 'strip', int
   const c = mine > 0.5 ? vec4(me.x, AWAY, 0, 0) : them > 0.5 ? vec4(comer(i - 24), 0, 0) : carOf(i - 28)
   const s = mine > 0.5 ? RACER : sizeOf(c.z)
   const z = max(c.y - s.x * (1 - them), 1.5)
-  const reach = mix(-0.5, 4.2, cy)
-  const wide = 1.65 + 1.1 * them
+  const wide = 1.4 + 0.5 * them
   // Your own tail swings to the side when you steer.
   const p = stance()
   const tail = mix(c.x, me.z - bend() * z * z + (p.x + 3.06 * sin(p.y)) * z / AWAY, mine)
-  const at = project(tail + cx * wide, 0, z)
-  const seen = smoothstep(210, 170, c.y) * smoothstep(3.5, 6, c.y) * (1 - them * smoothstep(40 + 30 * fast(), 20 + 16 * fast(), c.y)) * (1 - 0.8 * them * blurred())
-  return { at: vec2(vec2(at.x, at.y - reach * lens() / z) * 2 - 1), a: vec4(cx * wide, reach, mine + them * 2, 0.74 * s.y), b: vec4(seen, 0, 0, 0), hide: seen < 0.01 || c.x > 40 }
+  const foot = project(tail, 0, z)
+  const metre = lens() / z
+  // A tall window shows the whole image on the road: there it is shorter.
+  const long = clamp(ratio() - 0.3, 0.4, 1)
+  const at = vec2(clamp(vec2(foot.x + cx * wide * metre / ratio(), foot.y - mix(-0.5, 4, cy) * long * metre), 0, 1))
+  const seen = smoothstep(210, 170, c.y) * smoothstep(4.5, 6.5, c.y) * (1 - them * smoothstep(40 + 30 * fast(), 20 + 16 * fast(), c.y)) * (1 - 0.8 * them * blurred())
+  return { at: vec2(at * 2 - 1), a: vec4((at.x - foot.x) * ratio() / metre, (foot.y - at.y) / metre / long, mine + them * 2, 0.74 * s.y), b: vec4(seen, seen * (1 - 0.5 * fast()) * (1 - 0.5 * sweep()), seen * mine * game.at(vec2(1, 0)).z, 2.6 - mine), hide: seen < 0.01 || c.x > 40 }
 }, s => {
-  if (s.a.z > 7.5) {
+  const kind = s.a.z
+  const x = abs(s.a.x)
+  if (kind > 7.5) {
     // A thin pole; an arm that bends over the road, with a flat lamp.
-    const x = abs(s.a.x)
-    const arm = 8.3 + 0.7 * sqrt(clamp(x / 2.4, 0, 1))
-    const iron = s.a.z < 8.5 ? smoothstep(1.4, 0.7, x) : max(smoothstep(s.a.w, -s.a.w, max(abs(s.a.y - arm) - 0.045, x - 2.4)), smoothstep(s.a.w, -s.a.w, max(abs(x - 2.45) - 0.55, abs(s.a.y - 9.07) - 0.05)))
-    return vec4(vec3(deep() * 0.6 * s.b.x * s.b.y * iron), s.b.x * s.b.y * iron)
+    const arm = 8.3 + 0.7 * sqrt(clamp(x * 0.4167, 0, 1))
+    const iron = kind < 8.5 ? smoothstep(1.4, 0.7, x) : clamp(0.5 - min(max(abs(s.a.y - arm) - 0.045, x - 2.4), max(abs(x - 2.45) - 0.55, abs(s.a.y - 9.07) - 0.05)) * s.a.w, 0, 1)
+    return vec4(deep() * (0.6 * s.b.x * iron), s.b.x * iron)
   }
-  if (s.a.z > 6) {
+  if (kind > 6) {
     // Two headlights that become one star far away.
-    const r = length(vec2((abs(s.a.x) - 0.62 * (1 - s.b.z)) / (1 + 4 * s.b.z), s.a.y))
-    const edge = smoothstep(1, 0.4, length(s.a.xy) / (1.5 + s.b.y * 0.012))
-    return vec4(vec3(1, 0.93, 0.8) * ((exp(-sq(r / (0.09 + s.b.y * 0.0016))) * 5 + exp(-r * 3) * 0.32 * edge) * s.b.x / (1 + 4 * s.b.z)), 0)
+    const r = length(vec2((x - s.b.z) * s.b.w, s.a.y))
+    const edge = smoothstep(1, 0.4, length(s.a.xy) * s.a.w)
+    return vec4(vec3(1, 0.93, 0.8) * ((exp(-sq(r * s.b.y)) * 5 + exp(-r * 3) * 0.32 * edge) * s.b.x * s.b.w), 0)
   }
-  if (s.a.z > 4.5) {
+  if (kind > 4.5) {
     const r = length(s.a.xy)
-    return vec4(s.b.rgb * (exp(-sq((r - 0.72) / 0.15)) * 0.13 * s.a.w * step(r, 1)), 0)
+    return vec4(s.b.rgb * (exp(-sq(r * 6.667 - 4.8)) * 0.13 * s.a.w * step(r, 1)), 0)
   }
-  const d = look(s.uv)
-  const z = EYE / max(-d.y, 0.003)
-  const x = game.at(vec2(2, 0)).z + d.x * z - bend() * z * z
-  const rough = smoke.sample(vec2(x / 6, (game.at(vec2(5, 0)).x + z) / 480), clamp(z * 0.03, 0, 3)).z
-  if (s.a.z > 2.5) {
-    const fall = exp(-sq((s.a.y - s.a.w) / (0.05 + s.a.w * 0.35))) * smoothstep(s.a.w * 0.2, s.a.w * 0.5, s.a.y)
-    const thin = 0.6 * exp(-sq(s.a.x * 3)) + 0.4 * exp(-sq(s.a.x * 6)) * 1.4
-    return vec4(s.b.rgb * (fall * thin * (1 - s.a.x * s.a.x) * (0.1 + 1.3 * rough * rough) * s.b.a * 0.5), 0)
-  }
+  // The grain of the road below.
+  const view = game.at(vec2(81, 0))
+  const z = EYE / max(-s.uv.y * view.z - view.w, 0.003)
+  const aim = s.uv.x * view.x + view.y
+  const rough = smoke.sample(vec2((game.at(vec2(2, 0)).z + (aim - bend() * z) * z) * 0.1667, (game.at(vec2(5, 0)).x + z) * 0.0020833), clamp(z * 0.03 + game.at(vec2(80, 0)).w, 0, 5)).z
+  const grain = rough * rough
+  // The light of a lamp or of a car, drawn out in the rough water: brightest a little below, then it fades.
+  const drop = kind > 2.5
   const h = max(s.a.y, 0)
-  const mine = step(0.5, s.a.z) * step(s.a.z, 1.5)
-  const them = step(1.5, s.a.z)
-  // A lamp and its long image in the rough water: brightest a little below, then drawn out.
-  const fall = h * 1.5 * exp(1 - h * 1.5) * smoothstep(4.2, 2.4, h)
-  const two = them > 0.5 ? exp(-sq(s.a.x / 0.8)) * 0.6 : exp(-sq((abs(s.a.x) - s.a.w) / (0.12 + 0.07 * h)))
-  const one = smoothstep(1.15, 0.5, abs(s.a.x))
-  const ink = vec3(mix(vec3(1, 0.045, 0.02), vec3(1, 0.9, 0.74) * 1.6, them))
-  const light = vec3(ink * (1 - 0.5 * fast()) * fall * (mix(two, one * 0.3, mine) * (0.15 + 1.3 * rough * rough) + 0.06 * exp(-sq(s.a.x / 0.9))) * mix(0.13, 0.42, smoothstep(12, 60, z)))
+  const fade = clamp(drop ? h * s.b.z - 0.6667 : 2.333 - h * 0.5556, 0, 1)
+  const fall = exp(drop ? -sq((h - s.a.w) * s.b.y) : 1 - h * 1.5) * fade * fade * (3 - 2 * fade)
+  const round = exp(-x * x * (drop ? 9 : 1.5625))
+  if (drop) {
+    return vec4(lamp() * (fall * round * (0.6 + 0.56 * round * round * round) * (1 - x * x) * (0.1 + 1.3 * grain) * s.b.x), 0)
+  }
+  const two = kind > 1.5 ? round * 0.6 : kind > 0.5 ? smoothstep(1.15, 0.5, x) * 0.3 : exp(-sq((x - s.a.w) / (0.12 + 0.07 * h)))
+  const ink = kind > 1.5 ? vec3(1.6, 1.44, 1.184) : vec3(1, 0.045, 0.02)
+  const light = vec3(ink * (h * 1.5 * fall * (two * (0.15 + 1.3 * grain) + 0.06 * round) * mix(0.13, 0.42, smoothstep(12, 60, z)) * s.b.y))
   // The nitro lights up the road behind you.
-  const heat = vec3(cold() * (mine * game.at(vec2(1, 0)).z * exp(-sq(s.a.x / 0.8)) * exp(-h * 1.6) * smoothstep(-0.4, 0.4, s.a.y) * (0.02 + 0.1 * rough * rough)))
+  const dark = exp(-h * s.b.w)
+  const heat = vec3(cold() * (round * dark * smoothstep(-0.4, 0.4, s.a.y) * (0.02 + 0.1 * grain) * s.b.z))
   // The shadow below the car.
-  const shade = (1 - them) * 0.85 * exp(-h * (2.6 - mine)) * smoothstep(1.35, 0.8, abs(s.a.x)) * smoothstep(-0.5, -0.3, s.a.y)
-  return vec4((light + heat) * s.b.x, shade * s.b.x)
+  const shade = kind > 1.5 ? 0 : 0.85 * dark * smoothstep(1.35, 0.8, x) * smoothstep(-0.5, -0.3, s.a.y) * s.b.x
+  return vec4(light + heat, shade)
 })
 
 // ---------------------------------------------------------------- your car
 
-// One of the twelve pictures: 0 to 5 which way it faces, 6 to 11 what it is made of.
+// One of the 24 pictures: 0 to 11 which way it faces, 12 to 23 what it is made of.
 const sheet = (spot: vec2, k: number): vec2 => {
-  return vec2((mod(k, 4) + clamp(spot.x, 0.005, 0.995)) / 4, (floor(k / 4) + clamp(spot.y, 0.005, 0.995)) / 3)
+  return vec2((mod(k, 4) + clamp(spot.x, 0.005, 0.995)) * 0.25, (floor(k * 0.25) + clamp(spot.y, 0.005, 0.995)) * (1 / 6))
 }
 
-// What the car mirrors when it looks along r: the town ahead, the lamps above, the lights of those behind, the wet road.
+// What the car mirrors when it looks along r: the town ahead, the lamps above, the glow behind, the wet road.
 const around = (r: vec3): vec3 => {
   const up = max(r.y, 0.03)
   const ahead = max(r.z, 0.05)
   const at = unlook(vec2(r.x / ahead, up / ahead))
-  const seen = fold.sample(vec2(clamp(at.x, 0.01, 0.99), clamp(at.y, 0.56, 0.98)), 1).rgb
+  // Softly, at any size of the window: in round lacquer the single lights of the town would sparkle.
+  const soft = clamp(log(res.y * 0.0105) * 1.4427, 2, 5)
+  const seen = fold.sample(vec2(clamp(at.x, 0.01, 0.99), clamp(at.y, 0.56, 0.98)), soft).rgb
   const front = smoothstep(0.1, 0.5, r.z) * smoothstep(-0.02, 0.1, r.y)
   // The lamps pass above one after the other: where does the look meet their height?
   const lx = game.at(vec2(2, 0)).x + r.x / up * 7.6
   const lz = game.at(vec2(5, 0)).x + AWAY + r.z / up * 7.6
-  const one = exp(-sq((lx - 5.85) / 1.6)) * mix(exp(-sq((mod(lz + POST * 0.5, POST) - POST * 0.5) / 5)), 0.05, fast())
-  const two = exp(-sq((lx + 4.15) / 1.6)) * mix(exp(-sq((mod(lz, POST) - POST * 0.5) / 5)), 0.05, fast())
-  // Behind: a glow over the horizon and the headlights of the next cars.
+  const posts = lz * (1 / POST)
+  const one = exp(-sq((lx - 5.85) * 0.625)) * mix(exp(-sq((fract(posts + 0.5) - 0.5) * (POST / 5))), 0.05, fast())
+  const two = exp(-sq((lx + 4.15) * 0.625)) * mix(exp(-sq((fract(posts) - 0.5) * (POST / 5))), 0.05, fast())
+  // Behind: a glow over the horizon. Below: the wet road in the light of the lamps.
   const back = smoothstep(0.1, -0.3, r.z)
-  const ax = r.x / max(-r.z, 0.1)
-  const ay = r.y / max(-r.z, 0.1)
-  const next = exp(-sq((ay - 0.05) / 0.07)) * exp(-sq((abs(ax - 0.12) - 0.3) / 0.16)) * 5 * back
   const glow = exp(-abs(r.y - 0.1) * 5) * (0.5 + 0.5 * smoothstep(-0.6, 0.9, r.x))
   const air = vec3(deep() * (0.8 + 1.4 * max(r.y, 0)) + dome() * glow * (0.12 + 0.3 * back))
   const above = smoothstep(-0.12, 0.06, r.y)
-  return vec3(air * (0.12 + 0.88 * above) + seen * seen * 2.6 * front + lamp() * (one + two) * 4 * smoothstep(0.05, 0.25, r.y) + vec3(1, 0.92, 0.8) * next * above)
+  const road = 0.12 * (1 - above) * smoothstep(-0.1, 0.7, r.z)
+  return vec3(air * (0.12 + 0.88 * above) + seen * seen * 2.6 * front + lamp() * ((one + two) * 4 * smoothstep(0.05, 0.25, r.y) + road))
 }
 
 // The same spot of the car in a picture taken from the angle a: place in the picture, 0 to 1.
 const heroSpot = (q: vec3, a: number): vec2 => {
-  const f = frameOf(RACER, vec2(a, AWAY))
   const zoom = AWAY / (AWAY + q.x * sin(a) + q.z * cos(a))
-  return vec2(((q.x * cos(a) - q.z * sin(a)) * zoom - f.x) / f.y * 0.5 + 0.5, (EYE + (q.y - EYE) * zoom - f.z) / (f.w - f.z))
+  return vec2(((q.x * cos(a) - q.z * sin(a)) * zoom - 1.2 * a) * (1 / 2.9) + 0.5, (EYE + (q.y - EYE) * zoom + 0.62) * (1 / 1.88))
 }
 
-const car = shapes({ count: 4, instances: 1, cover: 0.111, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const car = shapes({ count: 4, instances: 1, cover: 0.0665, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const p = stance()
-  const mx = (mod(v, 2) * 2 - 1) * 1.75
-  const my = floor(v / 2) * 2.5 - 0.82
-  return { at: vec2(unlook(vec2((p.x + mx) / AWAY, (my - EYE) / AWAY)) * 2 - 1) }
+  // As large as its picture, and leaning with it.
+  const x = (mod(v, 2) - 0.5) * 2.9 + 1.2 * p.y
+  const h = floor(v / 2) * 1.88 - 0.97
+  return { at: vec2(unlook(vec2((p.x + x * cos(p.z) - h * sin(p.z)) / AWAY, (h * cos(p.z) + x * sin(p.z) + 0.35 - EYE) / AWAY)) * 2 - 1) }
 }, s => {
   const p = stance()
   const d = look(s.uv)
@@ -1387,27 +1643,27 @@ const car = shapes({ count: 4, instances: 1, cover: 0.111, draw: 'strip', into: 
   const my = d.y * AWAY + EYE - 0.35
   const x = (mx * cos(p.z) + my * sin(p.z)) * flip
   const h = my * cos(p.z) - mx * sin(p.z) + 0.35
-  const angle = min(abs(p.y), TURN * 4.98)
+  const angle = min(abs(p.y), TURN * 10.98)
   const k = floor(angle / TURN)
   const between = angle / TURN - k
-  // Which spot of the car is it? The tail and the long roof, a mirror, or the flank that shows behind the hip.
+  // Which spot of the car is it? The tail and the long roof; beside them the hips, the doors and the mirrors; or the flank that shows behind the hip.
   const sine = sin(angle)
   const cosine = cos(angle)
-  const rear = h > 0.85 && abs(x) > 0.82 ? -0.62 : min(0.1 + sqrt(max(1.19 - h, 0) * 5), 2.2)
+  const rear = mix(min(0.1 + sqrt(max(1.19 - h, 0) * 5), 2.2), clamp(6 - h * 7, -0.65, 2.2), smoothstep(0.55, 0.75, abs(x - 1.1 * angle)))
   const back = h < 0.92 && aside(x, AWAY, cosine, sine, rear) < -0.97 ? clamp(behind(x, AWAY, cosine, sine, 0.97), -1.6, 2.2) : rear
   const across = aside(x, AWAY, cosine, sine, back)
   const q = vec3(across, EYE + (h - EYE) * (AWAY + across * sine - back * cosine) / AWAY, -back)
   const at0 = heroSpot(q, k * TURN)
   const at1 = heroSpot(q, (k + 1) * TURN)
   const t = vec4(mix(hero.sample(sheet(at0, k)), hero.sample(sheet(at1, k + 1)), between))
-  const m = vec4(mix(hero.sample(sheet(at0, k + 6)), hero.sample(sheet(at1, k + 7)), between))
+  const m = vec4(mix(hero.sample(sheet(at0, k + 12)), hero.sample(sheet(at1, k + 13)), between))
   const c = vec4(t.rgb / max(t.a, 0.01), t.a)
   const g = vec3(m.rgb / max(m.a, 0.01))
   // On the big smooth sheets the blurred picture knows the slope better than single points do.
   const e = hero.sample(sheet(at0, k), 2.5)
   const even = vec2(e.xy / max(e.a, 0.01))
   const fine = length(c.xy - even)
-  const way = vec2(mix(even, c.xy, smoothstep(0.015, 0.05, fine)) * 2 - 1)
+  const way = vec2(mix(even, c.xy, smoothstep(0.015, 0.05, fine) * (1 - smoothstep(0.1, 0.4, g.z))) * 2 - 1)
   const nx = way.x * flip
   const ny = way.y
   const n = normalize(vec3(nx, ny, -sqrt(max(1 - nx * nx - ny * ny, 0.02))))
@@ -1416,12 +1672,12 @@ const car = shapes({ count: 4, instances: 1, cover: 0.111, draw: 'strip', into: 
   const r = vec3(view - n * (2 * dot(view, n)))
   const glass = smoothstep(0.3, 0, g.x)
   const paint = smoothstep(0.55, 0.95, g.x)
-  const fresnel = 0.06 + 0.94 * pow(1 - facing, 5)
+  const fresnel = 0.06 + 0.94 * sq(sq(1 - facing)) * (1 - facing)
   // Edges and small parts mirror less: single points there would sparkle.
-  const light = vec3(around(r) * (1 - 0.8 * smoothstep(0.05, 0.2, fine)))
+  const light = vec3(around(r) * (1 - 0.95 * smoothstep(0.02, 0.1, fine)) / (1 + sq(game.at(vec2(0, 0)).z / 2.5)))
   const open = 0.35 + 0.65 * smoothstep(-0.6, 0.9, n.y)
   // The lamps of the car shine on its own tail.
-  const own = vec3(vec3(1, 0.04, 0.02) * hero.sample(sheet(at0, k + 6), 5).y * (0.35 + 0.65 * smoothstep(-0.2, 0.7, n.y)))
+  const own = vec3(vec3(1, 0.04, 0.02) * hero.sample(sheet(at0, k + 12), 5).y * (0.35 + 0.65 * smoothstep(-0.2, 0.7, n.y)))
   // Dark lacquer, smoked glass with the road seen through it, rubber, bright steel.
   const body = vec3(deep() * 0.7 * open + lamp() * 0.012 * max(n.y, 0) + light * fresnel + own * 0.2)
   const chair = vec2(max(abs(abs(mx) - 0.36) - 0.07, 0), max(abs(h - 0.9) - 0.09, 0))
@@ -1448,14 +1704,13 @@ const car = shapes({ count: 4, instances: 1, cover: 0.111, draw: 'strip', into: 
   return vec4(color * c.a, c.a)
 })
 
-// ---------------------------------------------------------------- rain, spray, sparks
+// ---------------------------------------------------------------- rain and spray
 
-// 0-219 rain. 220-233 mist behind the other cars, 234-241 behind yours. 242-243 nitro. 244-263 sparks.
-const lights = shapes({ count: 4, instances: 264, cover: 0.61, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// 0-219 rain. 220-233 mist behind the other cars, 234-241 behind yours.
+const lights = shapes({ count: 4, instances: 242, cover: 0.357, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2)
   const run = game.at(vec2(4, 0))
-  const mood = game.at(vec2(1, 0))
   const me = game.at(vec2(2, 0))
   if (i < 219.5) {
     const z = 2 + mod(noise(i, 5) * 30 - time * 11, 30)
@@ -1470,85 +1725,93 @@ const lights = shapes({ count: 4, instances: 264, cover: 0.61, draw: 'strip', in
     const seen = smoothstep(32, 16, z) * smoothstep(2, 6, z)
     return { at: vec2((at.x - unit.y * cx * wide / ratio()) * 2 - 1, (at.y + unit.x * cx * wide) * 2 - 1), a: vec4(cx, cy, 0, seen * (0.05 + 0.1 * noise(i, 3))), b: vec4(mix(cold(), lamp(), smoothstep(-2, 6, x - me.z)), 0), hide: seen < 0.01 }
   }
-  if (i < 241.5) {
-    const mine = step(233.5, i)
-    const n = i - 234
-    const age = fract(time * 1.1 + n / 8)
-    const c = mine > 0.5 ? vec4(me.x, AWAY, 0, 0) : carOf(i - 220)
-    const s = mine > 0.5 ? RACER : sizeOf(c.z)
-    const x = c.x + (mine > 0.5 ? (mod(n, 2) * 2 - 1) * (0.85 + age * 0.3) : s.x * (c.x - me.z) / c.y)
-    const z = max(c.y - s.x - mine * age * 1.9, 1)
-    const wide = mine > 0.5 ? 0.25 + age * 0.45 : s.y * 1.3
-    const high = mine > 0.5 ? 0.18 + age * 0.32 : 0.55
-    const seen = mine > 0.5 ? 0.34 * smoothstep(0, 0.25, age) * (1 - age) : 0.3 * smoothstep(200, 120, c.y) * smoothstep(5, 9, c.y)
-    return { at: vec2(project(x + cx * wide, 0.02 + cy * high * 2, z) * 2 - 1), a: vec4(cx, cy * 2 - 1, 2, seen), b: vec4(n * 0.137 + c.w * 0.31, mine, c.y, 0), hide: seen < 0.01 || c.x > 40 }
-  }
-  if (i < 243.5) {
-    const p = stance()
-    const side = (i - 242) * 2 - 1
-    const near = AWAY + side * 0.6 * sin(p.y) - 2.2 * cos(p.y)
-    const spot = vec2((side * 0.6 * cos(p.y) + 2.2 * sin(p.y) + cx * 0.16) / near + p.x / AWAY, (0.46 - cy * 0.33 - EYE) / near)
-    return { at: vec2(unlook(spot) * 2 - 1), a: vec4(cx * 0.22, 0.2 - cy * 0.46, 3, mood.z), b: vec4(cold(), 1 / (1 + sq(game.at(vec2(0, 0)).z / 1.2))), hide: mood.z < 0.02 }
-  }
-  const last = game.at(vec2(3, 0))
-  const n = i - 244
-  const life = (0.2 + 0.25 * noise(n, 21)) * (1 + 0.6 * step(2.5, last.x))
-  const age = last.y
-  const crash = step(2.5, last.x)
-  const alive = step(1.5, last.x) * step(age, life) * step(n + 0.5, (crash > 0.5 ? 20 : 6) * (1 - 0.6 * fast()))
-  const vx = last.z * (noise(n, 22) - 0.75) * 5
-  const vy = 1 + noise(n, 23) * 3.4
-  const vz = -5 - noise(n, 24) * 13
-  const back = max(age - 0.045, 0)
-  const t = mix(back, age, cy)
-  const x = me.x + last.z * 1.05
-  const from = project(x + vx * back, 0.55 + vy * back - 4.9 * back * back, max(AWAY + vz * back, 1))
-  const to = project(x + vx * age, 0.55 + vy * age - 4.9 * age * age, max(AWAY + vz * age, 1))
-  const way = vec2((to.x - from.x) * ratio(), to.y - from.y)
-  const unit = vec2(way / max(length(way), 0.00001))
-  const at = project(x + vx * t, 0.55 + vy * t - 4.9 * t * t, max(AWAY + vz * t, 1))
-  const wide = 0.0016
-  return { at: vec2((at.x - unit.y * cx * wide / ratio()) * 2 - 1, (at.y + unit.x * cx * wide) * 2 - 1), a: vec4(cx, cy, 4, alive * (1 - age / life) * (1 - 0.5 * fast())), b: vec4(1, 0.62, 0.25, 0), hide: alive < 0.5 }
+  const mine = step(233.5, i)
+  const n = i - 234
+  const age = fract(time * 1.1 + n / 8)
+  const c = mine > 0.5 ? vec4(me.x, AWAY, 0, 0) : carOf(i - 220)
+  const s = mine > 0.5 ? RACER : sizeOf(c.z)
+  const x = c.x + (mine > 0.5 ? (mod(n, 2) * 2 - 1) * (0.85 + age * 0.3) : s.x * (c.x - me.z) / c.y)
+  const z = max(c.y - s.x - mine * age * 1.9, 1)
+  const wide = mine > 0.5 ? 0.3 + age * 0.5 : s.y * 1.3
+  const high = mine > 0.5 ? 0.16 + age * 0.2 : 0.55
+  const seen = mine > 0.5 ? 0.34 * smoothstep(0, 0.25, age) * (1 - age) : 0.3 * smoothstep(200, 120, c.y) * smoothstep(5.6, 9, c.y)
+  const at = vec2(clamp(project(x + cx * wide * 0.87, 0.02 + high + (cy * 2 - 1) * high * 0.87, z), 0, 1))
+  const spot = spotAt(at, z)
+  return { at: vec2(at * 2 - 1), a: vec4((spot.x - x) / wide, (spot.y - 0.02) / high - 1, 2, seen), b: vec4(n * 0.137 + c.w * 0.31, mine, 0, 0), hide: seen < 0.02 || c.x > 40 }
 }, s => {
-  const e = s.a.x * s.a.x
-  const ink = s.b.rgb
   if (s.a.z < 0.5) {
-    return vec4(ink * (1 - e) * s.a.y * (1 - s.a.y) * 4 * s.a.w, 0)
+    return vec4(s.b.rgb * ((1 - s.a.x * s.a.x) * s.a.y * (1 - s.a.y) * 4 * s.a.w), 0)
   }
-  if (s.a.z < 2.5) {
-    const r = length(s.a.xy)
-    // Drawn out by the wind: soft clouds with fine threads of water in them.
-    const wisp = smoke.sample(vec2(s.a.x * 0.09 + s.b.x, s.a.y * 0.12 + s.b.x * 1.7 - time * 0.25), 1).y
-    const threads = smoke.sample(vec2(s.a.x * 0.2 + s.a.y * 0.05 + s.b.x, s.a.y * 0.3 + s.b.x * 1.3 + time * 0.7), 1).z
-    const body = smoothstep(1, 0.1, r) * smoothstep(0.15, 0.85, wisp) * (0.4 + 0.9 * threads) * s.a.w
-    const light = vec3(deep() * 2.4 + dome() * 0.04 + lamp() * threads * 0.03 + vec3(1, 0.05, 0.025) * mix(0.02, 0.06, s.b.y) * exp(-sq(s.a.y) * 2))
-    return vec4(light * body, body)
-  }
-  if (s.a.z < 3.5) {
-    // A flame seen from behind: a white disc in the pipe, a short plume, a soft glow.
-    const r = length(s.a.xy)
-    const y = max(-s.a.y, 0) / 0.26
-    const plume = exp(-sq(s.a.x / (0.05 + 0.05 * y))) * exp(-y * 3) * smoothstep(-0.03, 0.03, -s.a.y) * smoothstep(1, 0.6, y)
-    const glow = exp(-r * 15) * smoothstep(0.18, 0.1, r)
-    return vec4((ink * (plume * 0.9 * s.b.w + glow * 0.2 * (0.3 + 0.7 * s.b.w)) + vec3(1, 0.95, 0.9) * smoothstep(0.065, 0.035, r) * 2) * s.a.w, 0)
-  }
-  return vec4((ink + s.a.y * 0.3) * (1 - e) * s.a.y * s.a.w * 2.6, 0)
+  // Mist, drawn out by the wind: soft clouds with fine threads of water in them.
+  const wisp = smoke.sample(vec2(s.a.x * 0.09 + s.b.x, s.a.y * 0.12 + s.b.x * 1.7 - time * 0.25), 1).y
+  const threads = smoke.sample(vec2(s.a.x * 0.2 + s.a.y * 0.05 + s.b.x, s.a.y * 0.3 + s.b.x * 1.3 + time * 0.7), 1).z
+  const body = smoothstep(1, 0.1, length(s.a.xy)) * mix(smoothstep(0.15, 0.85, wisp) * (0.4 + 0.9 * threads), 0.3 + 0.5 * wisp, s.b.y) * s.a.w
+  const light = vec3(game.at(vec2(82, 0)).rgb + lamp() * (threads * 0.03) + vec3(1, 0.05, 0.025) * (mix(0.02, 0.03, s.b.y) * exp(-sq(s.a.y) * 2)))
+  return vec4(light * body, body)
 })
 
-// ---------------------------------------------------------------- numbers
+// ---------------------------------------------------------------- nitro, sparks, numbers
 
-// Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// 0-1 the flames of the nitro. 2-15 sparks. 16 the score to the right of the message box: points, combo, best and level.
+const hud = shapes({ count: 4, instances: 17, cover: 0.044, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  if (i < 1.5) {
+    const p = stance()
+    const side = i * 2 - 1
+    const near = AWAY + side * 0.6 * sin(p.y) - 2.2 * cos(p.y)
+    const x = (mod(v, 2) * 2 - 1) * 0.22
+    const y = 0.2 - floor(v / 2) * 0.46
+    // The flame, the glow, the disc.
+    const light = game.at(vec2(1, 0)).z
+    const calmer = 1 / (1 + sq(game.at(vec2(0, 0)).z / 1.2))
+    return {
+      at: vec2(unlook(vec2((side * 0.6 * cos(p.y) + 2.2 * sin(p.y) + x * 0.7273) / near + p.x / AWAY, (0.3165 + y * 0.7174 - EYE) / near)) * 2 - 1),
+      a: vec4(x, y, 1, 0),
+      b: vec4(light * 0.9 * calmer, light * (0.06 + 0.14 * calmer), light * (2 - 1.9 * wild()), 0),
+      hide: light < 0.02,
+    }
+  }
+  if (i < 15.5) {
+    const last = game.at(vec2(3, 0))
+    const n = i - 2
+    const life = 0.2 + 0.25 * noise(n, 21)
+    const age = last.y
+    const alive = step(1.5, last.x) * step(age, life) * step(n + 0.5, (last.x > 2.5 ? 14 : 6) * (1 - 0.6 * fast()))
+    const vx = last.z * (noise(n, 22) - 0.75) * 5
+    const vy = 1 + noise(n, 23) * 3.4
+    const vz = -5 - noise(n, 24) * 13
+    const back = max(age - 0.045, 0)
+    const x = game.at(vec2(2, 0)).x + last.z * 1.05
+    const from = project(x + vx * back, 0.55 + vy * back - 4.9 * back * back, max(AWAY + vz * back, 1))
+    const to = project(x + vx * age, 0.55 + vy * age - 4.9 * age * age, max(AWAY + vz * age, 1))
+    const way = vec2((to.x - from.x) * ratio(), to.y - from.y)
+    const unit = vec2(way / max(length(way), 0.00001))
+    const cx = mod(v, 2) * 2 - 1
+    const cy = floor(v / 2)
+    const at = vec2(mix(from, to, cy))
+    const wide = 0.0011
+    return { at: vec2((at.x - unit.y * cx * wide / ratio()) * 2 - 1, (at.y + unit.x * cx * wide) * 2 - 1), a: vec4(cx, cy, 2, alive * (1 - age / life) * (1 - 0.5 * fast()) * smoothstep(2, 5, AWAY + vz * age)), b: vec4(0, 0, 0, 0), hide: alive < 0.5 }
+  }
   const from = composer.z > 0.1 ? composer.z : 0.8
-  const tall = min(0.05, (1 - from) * ratio() * 0.24)
+  const tall = min(0.05 * narrow(), (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5
   const hy = floor(v / 2) * 3.2 - 1.2
-  return { at: vec2(((from + 1) * 0.5 + hx * tall / ratio()) * 2 - 1, (max((composer.y + composer.w) * 0.5, 0.075) + hy * tall) * 2 - 1), a: vec4(hx, hy, 0.9 / (tall * size.y), 0) }
+  return { at: vec2(((from + 1) * 0.5 + hx * tall / ratio()) * 2 - 1, (max((composer.y + composer.w) * 0.5, 0.075) + hy * tall) * 2 - 1), a: vec4(hx, hy, 0, 0.9 / (tall * size.y)) }
 }, s => {
+  if (s.a.z > 1.5) {
+    return vec4((vec3(1, 0.62, 0.25) + s.a.y * 0.3) * ((1 - s.a.x * s.a.x) * s.a.y * s.a.w * 2.6), 0)
+  }
+  if (s.a.z > 0.5) {
+    // A flame seen from behind: a white disc in the pipe, a short plume, a soft glow.
+    const r = length(s.a.xy)
+    const y = max(-s.a.y, 0) * 3.846
+    const plume = exp(-sq(s.a.x / (0.05 + 0.05 * y)) - y * 3) * smoothstep(-0.03, 0.03, -s.a.y) * smoothstep(1, 0.6, y)
+    const glow = exp(-r * 15) * smoothstep(0.18, 0.1, r)
+    return vec4(cold() * (plume * s.b.x + glow * s.b.y) + vec3(1, 0.95, 0.9) * (smoothstep(0.065, 0.035, r) * s.b.z), 0)
+  }
   const now = game.at(vec2(0, 0))
   const x = s.a.x
   const y = s.a.y
-  const soft = s.a.z
+  const soft = s.a.w
   const cool = cold()
   const big = digit(x / 0.74 + 2, y, now.x, 4)
   const small = digit((x + 1.42) / 0.33, (y + 0.78) / 0.46, now.w, 4) * 0.46
@@ -1567,46 +1830,48 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
 
 // ---------------------------------------------------------------- the picture
 
-// The picture in one corner of a square of 512: only then every coarser level keeps all the light of thin lines.
+// The picture in one corner of a table of 512 by 320: only then every coarser level keeps all the light of thin lines.
 const fit = (): vec2 => {
-  return vec2(min(ratio(), 1), min(1 / ratio(), 1))
+  return vec2(min(ratio() / 1.6, 1), min(1.6 / ratio(), 1))
 }
 
-const spark = buffer({ size: [512, 512], float: 16, filter: 'mipmap' }, p => {
+// All shapes together at a quarter of their size: enough for the glow, the guard and the wet road.
+const quarter = buffer({ scale: 0.25, float: 16 }, p => {
+  const o = vec2(0.25 / res)
+  return vec4(vec3((stage.sample(vec2(p.uv - o)).rgb + stage.sample(vec2(p.uv + o)).rgb + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).rgb + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).rgb) * 0.25), 1)
+})
+
+// Only what is bright enough to glow.
+const spark = buffer({ size: [512, 320], float: 16, filter: 'mipmap' }, p => {
   const at = vec2(p.uv / fit())
   if (max(at.x, at.y) > 1) {
     return vec4(0, 0, 0, 1)
   }
-  const o = vec2(0.25 / 512 / fit())
-  const all = vec3((stage.sample(vec2(at - o)).rgb + stage.sample(vec2(at + o)).rgb + stage.sample(vec2(at.x + o.x, at.y - o.y)).rgb + stage.sample(vec2(at.x - o.x, at.y + o.y)).rgb) * 0.25)
+  const all = quarter.sample(at).rgb
   return vec4(vec3(all * smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z)))), 1)
 })
 
-// Light spreads: ever wider and fainter.
+// Light spreads: ever wider and fainter; a hit makes the edge red. w: how much light is left, less near the edges and in the sidebar.
 const bloom = buffer({ scale: 0.25, float: 16 }, p => {
   const at = vec2(p.uv * fit())
   let sum = vec3(0, 0, 0)
   for (let k = 0; k < 6; k++) {
-    const o = pow(2, k) / 1024
-    sum = vec3(sum + (spark.sample(vec2(at.x + o, at.y + o), k).rgb + spark.sample(vec2(at.x - o, at.y - o), k).rgb + spark.sample(vec2(at.x + o, at.y - o), k).rgb + spark.sample(vec2(at.x - o, at.y + o), k).rgb) / (1.35 + k * k * 0.3))
+    const o = vec2(vec2(1, 1.6) * (pow(2, k) / 1024))
+    sum = vec3(sum + (spark.sample(vec2(at + o), k).rgb + spark.sample(vec2(at - o), k).rgb + spark.sample(vec2(at.x + o.x, at.y - o.y), k).rgb + spark.sample(vec2(at.x - o.x, at.y + o.y), k).rgb) / (1.35 + k * k * 0.3))
   }
-  return vec4(sum * 0.07, 1)
+  const on = game.at(vec2(84, 0))
+  const out = vec2((p.uv - 0.5) * vec2(1, 0.8))
+  const rim = dot(out, out)
+  return vec4(sum * 0.07 + vec3(1, 0.03, 0.03) * (on.z * smoothstep(0.06, 0.47, rim)), (1.12 - rim * 0.9) * (1 - smoothstep(430, 170, p.uv.x * size.x) * on.x))
 })
 
-// Darker where words have no box of their own: the sidebar and the message box.
-const quiet = (uv: vec2): number => {
-  const side = smoothstep(430, 170, uv.x * size.x) * step(900, size.x) * 0.66
-  const q = vec2(abs(uv - (composer.xy + composer.zw) * 0.5) * size - (composer.zw - composer.xy) * 0.5 * size + 18)
-  const boxed = step(0.1, composer.z) * smoothstep(1, -1, length(max(q, vec2(0, 0))) + min(max(q.x, q.y), 0) - 18) * 0.6
-  return 1 - max(side, boxed)
-}
-
-// The finished picture, as light.
-const film = (uv: vec2): vec3 => {
-  const rim = length(vec2((uv - 0.5) * vec2(1, 0.8)))
-  const hurt = game.at(vec2(1, 0)).y * 0.12 * smoothstep(0.35, 0.85, rim * 1.2)
-  const color = vec3((stage.sample(uv).rgb + bloom.sample(uv).rgb + vec3(hurt, hurt * 0.03, hurt * 0.03)) * (quiet(uv) * (1.12 - rim * rim * 0.9)))
-  return vec3(clamp(color * (color * 2.51 + 0.03) / (color * (color * 2.43 + 0.59) + 0.14), 0, 1))
+// The finished picture, as light. It is darker where words have no box of their own: below the message box with its round corners.
+const film = (light: vec3, uv: vec2): vec3 => {
+  const box = game.at(vec2(83, 0))
+  const out = vec2(max(abs(uv * size - box.xy) - box.zw, vec2(0, 0)))
+  const more = bloom.sample(uv)
+  const color = vec3((light + more.rgb) * (more.a * (1 - clamp(5 - dot(out, out) * 0.0139, 0, 1) * game.at(vec2(84, 0)).y)))
+  return vec3(clamp(color * (color * 2.51 + 0.03) / (color * (color * 2.43 + 0.59) + 0.14), 0.000001, 1))
 }
 
 // ---------------------------------------------------------------- the guard against flashing
@@ -1616,10 +1881,7 @@ const film = (uv: vec2): vec3 => {
 // patch does, w says how firmly the picture is held.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
   const old = guard.at(p.cell)
-  // The mean of a few points, as fine sparkle is no flash.
-  const o = vec2(1 / size)
-  const mean = vec3(film(vec2(p.uv - o)) + film(vec2(p.uv + o)) + film(vec2(p.uv.x + o.x, p.uv.y - o.y)) + film(vec2(p.uv.x - o.x, p.uv.y + o.y)))
-  const v = dot(mean, vec3(0.08, 0.1375, 0.055))
+  const v = dot(film(quarter.sample(p.uv).rgb, p.uv), vec3(0.32, 0.55, 0.22))
   const way = old.y < 0 ? -1 : 1
   const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
   const beat = fract(time * 2)
@@ -1628,30 +1890,27 @@ const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p =>
   const all = abs(step(999.5, kept) - odd) > 0.5 ? mod(kept, 100) * 10 : mod(kept, 1000)
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  const far = vec2(48 / size)
-  const here = (guard.sample(vec2(p.uv.x - far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y - far.y), 3).z + guard.sample(vec2(p.uv.x - far.x, p.uv.y + far.y), 3).z + guard.sample(vec2(p.uv.x + far.x, p.uv.y + far.y), 3).z) * 0.25
-  // A large window shows the same flicker on more points, so there it acts earlier.
-  const wide = clamp(1.27 - 0.27 * size.x * size.y / 1000000, 0.35, 1)
-  const want = smoothstep(0.1 * wide, 0.18 * wide, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.2, here)
+  // It wakes up only when a hand drives at full speed, and sooner when the mouse is shaken.
+  const want = smoothstep(mix(0.16, 0.05, wild()), mix(0.24, 0.1, wild()), guard.sample(p.uv, 4).z) * smoothstep(0, 0.4, guard.sample(p.uv, 1).z) * max(fast() * mouse().y, wild())
   // The score always stays clear.
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = max(min(0.05, (1 - from) * size.x / size.y * 0.24), 0.01)
   const score = max(abs(p.uv.x - (from + 1) * 0.5) * size.x / size.y / 1.6, abs(p.uv.y - max((composer.y + composer.w) * 0.5, 0.075) - tall * 0.3) / 1.3) / tall
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(4.75, 6.25, count + (1 - wide) * 2), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))) * smoothstep(1, 1.35, score))
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(4.5, 5.75, count), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))) * smoothstep(1, 1.35, score))
 })
 
 // The usual light of every point, as in a long exposure.
-const calm: Buffer = buffer({ scale: 0.33, float: 16 }, p => vec4(mix(calm.sample(p.uv).rgb, film(p.uv), (1 - exp(-dt * 2))), 1))
+const calm: Buffer = buffer({ scale: 0.25, float: 16 }, p => vec4(mix(calm.sample(p.uv).rgb, film(quarter.sample(p.uv).rgb, p.uv), 1 - exp(-dt * 2)), 1))
 
 export default shader({
   fps: 60,
-  passes: [game, font, town, smoke, hero, fleet, whale, stage, sky, street, fold, smear, ground, traces, cars, car, lights, hud, spark, bloom, guard, calm, picture(p => {
-    const light = film(p.uv)
+  passes: [game, town, smoke, hero, fleet, small, whale, stage, sky, street, fold, smear, ground, traces, cars, car, lights, hud, quarter, spark, bloom, guard, calm, picture(p => {
+    const light = film(stage.sample(p.uv).rgb, p.uv)
     // Where a large patch flashes too often, every point keeps near its usual light for a moment. What stands still does not change.
     const usual = calm.sample(p.uv).rgb
-    const far = vec3(abs(light - usual) / vec3(0.04, 0.02, 0.055) * guard.sample(p.uv).w * smoothstep(0, 0.4, guard.sample(p.uv, 1).z))
+    const far = vec3(abs(light - usual) * vec3(25, 50, 18.2) * guard.sample(p.uv).w)
     const c = vec3(pow(vec3(mix(usual, light, 1 / max(1, max(far.x, max(far.y, far.z))))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
-    return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
+    return vec4(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 1)
   })],
 })

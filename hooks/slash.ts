@@ -22,8 +22,13 @@ const noise = (a: number, b: number): number => {
 }
 
 // From lengths to the -1 to 1 of a shape.
-const place = (x: number, y: number): vec2 => {
+const spotAt = (x: number, y: number): vec2 => {
   return vec2(x / ratio() * 2, y * 2 - 1)
+}
+
+// A cell of the state, as numbers that are known not to be huge: sums with them cost much less.
+const cellOf = (x: number, y: number): vec4 => {
+  return vec4(clamp(game.at(vec2(x, y)), -10000, 10000))
 }
 
 // The part of the window that holds the chat, without the sidebar: its middle and its width.
@@ -33,9 +38,14 @@ const field = (): vec2 => {
   return vec2(left * 0.5 * ratio(), (1 - left) * ratio())
 }
 
+// 1 in most windows. In a narrow one the stones are smaller and fewer, or they would cover each other.
+const roomy = (): number => {
+  return clamp(field().y / 0.9, 0.5, 1)
+}
+
 // How hard it has become: 0 at the start, towards 1 as the score grows.
 const hard = (): number => {
-  const points = game.at(vec2(0, 0)).x
+  const points = max(cellOf(0, 0).x, 0)
   return points / (points + 260)
 }
 
@@ -48,7 +58,7 @@ const lasts = (): number => {
 
 // Five nights, one every 50 points: jade, snow, maples, plum blossom, dark gold. The state keeps the mix of now in its row 6.
 const paletteOf = (i: number): vec4 => {
-  const n = mod(game.at(vec2(1, 0)).x, 5)
+  const n = mod(cellOf(1, 0).x, 5)
   const a = floor(n)
   const b = mod(a + 1, 5)
   const nights = [vec3(0.004, 0.014, 0.017), vec3(0.005, 0.012, 0.026), vec3(0.018, 0.008, 0.01), vec3(0.013, 0.011, 0.019), vec3(0.014, 0.011, 0.006)]
@@ -81,39 +91,44 @@ const paletteOf = (i: number): vec4 => {
   return vec4(i < 6.5 ? mix(glints[a]!, glints[b]!, t) : mix(cools[a]!, cools[b]!, t), 0)
 }
 
+// The colours of now, as row 6 of the state has them.
+const dye = (i: number): vec3 => {
+  return vec3(clamp(game.at(vec2(i, 6)).rgb, 0, 1))
+}
+
 const night = (): vec3 => {
-  return vec3(game.at(vec2(0, 6)).rgb)
+  return dye(0)
 }
 
 const haze = (): vec3 => {
-  return vec3(game.at(vec2(1, 6)).rgb)
+  return dye(1)
 }
 
 const pale = (): vec3 => {
-  return vec3(game.at(vec2(2, 6)).rgb)
+  return dye(2)
 }
 
 const jade = (): vec3 => {
-  return vec3(game.at(vec2(3, 6)).rgb)
+  return dye(3)
 }
 
 const fire = (): vec3 => {
-  return vec3(game.at(vec2(4, 6)).rgb)
+  return dye(4)
 }
 
 const cool = (): vec3 => {
-  return vec3(game.at(vec2(7, 6)).rgb)
+  return dye(7)
 }
 
 // The lanterns sink for a moment after a wrong cut.
 const flame = (): number => {
-  return 1 - 0.78 * game.at(vec2(1, 0)).z
+  return 1 - 0.78 * cellOf(1, 0).z
 }
 
 // ---------------------------------------------------------------- the game
 
 // Row 0: 0 points, combo, combo time, best. 1 which night, a wrong cut, the same but softer, a good cut.
-//        2 where the eye is, xy, and how long a frame takes.
+//        2 where the eye is, xy, how long a frame takes, and whether somebody is at the mouse. 3-16 smoke, see `smoke`.
 // Row 1: the last 25 places of the blade: xy, speed, when.
 // Rows 2-5: nine stones. 2 place and speed. 3 seed, state (0 waits, 1 flies, 2 cut, 3 missed), age, angle of the cut.
 //           4 the plane of the cut in the stone's own space. 5 kind, age when it was cut, size.
@@ -140,6 +155,14 @@ const axisOf = (axis: number, seed: number, kind: number, age: number): vec3 => 
   return vec3(axis < 0.5 ? a * cos(roll) + b * sin(roll) : b * cos(roll) - a * sin(roll))
 }
 
+// How far a stone reaches in a direction of its own space: three rings around its axis, the lowest, its waist, the highest.
+const spanOf = (e: vec3, kind: number): number => {
+  const heights = [vec3(-0.9, 0, 0.33), vec3(-0.85, 0, 0.34), vec3(-0.9, 0, 0.33), vec3(-0.62, -0.29, 1.13), vec3(-0.89, 0, 0.33), vec3(-0.88, 0, 0.33), vec3(-1.12, -0.16, 1.13)]
+  const radii = [vec3(0.05, 1.07, 0.72), vec3(0.42, 1.11, 0.79), vec3(0, 1.06, 0.6), vec3(0.3, 0.62, 0), vec3(0, 1.05, 0.7), vec3(0.05, 1.04, 0.74), vec3(0, 0.51, 0)]
+  const all = vec3(heights[floor(kind)]! * e.y + radii[floor(kind)]! * length(vec2(e.x, e.z)))
+  return max(all.x, max(all.y, all.z))
+}
+
 const bladeOf = (i: number): vec4 => {
   const now = game.at(vec2(0, 1))
   if (i > 0.5) {
@@ -161,9 +184,18 @@ const bladeOf = (i: number): vec4 => {
       const g = game.at(vec2(k, 2))
       const s = game.at(vec2(k, 3))
       const d = length(vec2(g.xy - now.xy))
-      if (s.y > 0.5 && s.y < 1.5 && game.at(vec2(k, 5)).x < 5.5 && g.y + g.w * 0.15 > 0.44 + 0.2 * noise(s.x, 17) && d < best) {
+      const way = vec2(g.zw * 0.05 + (g.xy - now.xy) * (1 + 0.26 / max(d, 0.02)))
+      // Never through a dark one.
+      let free = 1
+      for (let j = 0; j < 9; j++) {
+        const flies = game.at(vec2(j, 3)).y
+        const o = vec2(game.at(vec2(j, 2)).xy - now.xy)
+        const near = length(vec2(o - way * clamp(dot(o, way) / max(dot(way, way), 0.0001), 0, 1)))
+        free = flies > 0.5 && flies < 1.5 && game.at(vec2(j, 5)).x > 5.5 && near < 1.6 * game.at(vec2(j, 5)).z ? 0 : free
+      }
+      if (s.y > 0.5 && s.y < 1.5 && game.at(vec2(k, 5)).x < 5.5 && g.y + g.w * 0.15 > 0.44 + 0.2 * noise(s.x, 17) && d < best && free > 0.5) {
         best = d
-        goal = vec2(g.xy + g.zw * 0.05 + (g.xy - now.xy) / max(d, 0.02) * 0.26)
+        goal = vec2(now.xy + way)
         pull = 17
       }
     }
@@ -174,7 +206,17 @@ const bladeOf = (i: number): vec4 => {
   if (now.w <= 0) {
     return vec4(to, 0, time + 0.0001)
   }
-  return vec4(to, mix(now.z, length(vec2(to - now.xy)) / max(dt, 0.004), 0.5), time + 0.0001)
+  // When the mouse comes in, the blade is there at once: that is no stroke.
+  const comes = m.z > 0.5 && game.at(vec2(2, 0)).w < 0.5
+  return vec4(to, comes ? -40 : mix(max(now.z, 0), length(vec2(to - now.xy)) / max(dt, 0.004), 0.5), time + 0.0001)
+}
+
+// Where a half is, seen from the middle of its stone: the two part, and slide past each other along the stroke, quickly
+// at first. `side`: 1 or -1.
+const partOf = (s: vec4, tall: number, lean: number, side: number): vec2 => {
+  const run = side * (1 - exp(-1.5 * s.z)) / 3
+  const off = side * (tall * (0.32 + 0.5 * lean * side) + 0.004) + run
+  return vec2(cos(s.w) * run - sin(s.w) * off, sin(s.w) * run + cos(s.w) * off)
 }
 
 const stoneOf = (i: number, row: number): vec4 => {
@@ -187,34 +229,43 @@ const stoneOf = (i: number, row: number): vec4 => {
     const f = field()
     // Of five places it takes the one with the most room.
     let spot = fract(seed * 0.618)
-    let widest = s.x < 0.5 ? 9 : 0
+    let best = s.x < 0.5 ? 9 : -1
+    let widest = 9
     let others = 0
     let darks = 0
+    let last = 9
     for (let j = 0; j < 9; j++) {
-      const state = game.at(vec2(j, 3)).y
-      const flies = state > 0.5 && state < 1.5 ? 1 : 0
+      const o = game.at(vec2(j, 3))
+      const flies = o.y > 0.5 && o.y < 1.5 ? 1 : 0
       others += flies
       darks += flies * step(5.5, game.at(vec2(j, 5)).x)
+      last = flies > 0.5 ? min(last, o.z) : last
     }
     for (let c = 0; c < 5; c++) {
       const here = fract(seed * 0.618 + c * 0.2)
       let room = 8
       for (let j = 0; j < 9; j++) {
-        const state = game.at(vec2(j, 3)).y
+        const state = game.at(vec2(j, 3))
         const o = game.at(vec2(j, 2))
-        room = state > 0.5 && state < 2.5 ? min(room, abs(o.x + o.z * 0.3 - f.x + 0.1 * hard() * f.y - (here - 0.5) * f.y * (0.73 - 0.18 * hard()))) : room
+        // One that has only just left asks for more: two in a row on the same way would flicker.
+        const near = 0.1 * step(state.y, 1.5) * smoothstep(1, 0.4, state.z)
+        room = state.y > 0.5 && state.y < 2.5 ? min(room, abs(o.x + o.z * 0.3 - f.x + 0.1 * hard() * f.y - (here - 0.5) * f.y * (0.73 - 0.18 * hard())) - near) : room
       }
-      if (room > widest) {
+      // Before the bright moon a stone flickers most: that way is taken less often.
+      const worth = room - 0.15 * smoothstep(0.6, 0.8, here)
+      if (worth > best) {
+        best = worth
         widest = room
         spot = here
       }
     }
-    // The first ones come at once, two of them are on their way when the picture opens. Later one at a time, so that each
-    // sees where the others are; it hurries while the air is nearly empty and waits a little longer when there is no room.
-    const first = s.x < 0.5 ? i * 0.42 - 0.9 : 0
+    // The first ones come at once, two of them are on their way when the picture opens. Later one at a time and never close
+    // after another, so that each sees where the others are; it hurries while the air is nearly empty and waits a little
+    // longer when there is no room.
+    const first = s.x < 0.5 ? i * 0.6 - 0.9 : 0
     const wait = s.x < 0.5 ? max(first, 0) : (0.25 + noise(i, s.x) * (1.5 - hard() * 0.9)) * (others < 1.5 ? 0.35 : others < 2.5 ? 0.7 : 1) + (widest < min(0.21, f.y * 0.15) - 0.07 * hard() ? 1 : 0)
-    const turn = s.x < 0.5 || floor(fract(time * 2) * 9) == i
-    if (age < wait || !turn || i > 4.5 + hard() * 4.5) {
+    const turn = s.x < 0.5 || (floor(fract(time * 2) * 9) == i && last > 0.2)
+    if (age < wait || !turn || i > (4.5 + hard() * 4.5) * (0.4 + 0.6 * roomy())) {
       return row < 2.5 ? g : row < 3.5 ? vec4(s.x, s.y, age, 0) : game.at(vec2(i, row))
     }
     // Never so many dark ones at once that the bright ones are missing: none before 24 points, then one, two from 260 on.
@@ -235,9 +286,11 @@ const stoneOf = (i: number, row: number): vec4 => {
     if (row < 4.5) {
       return vec4(0, 0, 0, 9)
     }
-    // Of the five colours it takes one that is not in the air, if there is one.
-    const rare = noise(seed, 8)
-    let kind = floor(rare / 0.94 * 5)
+    // One in seventeen is a diamond. The 712 is chosen: the first comes after a dozen seconds, and two seldom come together.
+    const rare = step(0.94, noise(seed, 712))
+    // Of the five colours it takes one that is not in the air, if there is one. The 113 is chosen too: all five are among
+    // the first stones.
+    let kind = floor(noise(seed, 113) * 5)
     for (let c = 0; c < 4; c++) {
       let seen = 0
       for (let j = 0; j < 9; j++) {
@@ -246,27 +299,33 @@ const stoneOf = (i: number, row: number): vec4 => {
       }
       kind = seen > 0.5 ? mod(kind + 1, 5) : kind
     }
-    return vec4(dark > 0.5 ? 6 : rare > 0.94 ? 5 : kind, 0, BIG * (0.92 + 0.16 * noise(seed, 9)) * (1 - 0.14 * hard()), 0)
+    return vec4(dark > 0.5 ? 6 : rare > 0.5 ? 5 : kind, 0, BIG * roomy() * (0.92 + 0.16 * noise(seed, 9)) * (1 - 0.14 * hard()), 0)
   }
   const pace = dt * (0.8 + hard() * 0.5)
   const moved = vec4(g.x + g.z * pace, g.y + g.w * pace, g.z, g.w - (s.y > 1.5 ? 1.05 : 0.75) * pace)
+  const kept = game.at(vec2(i, row))
   if (s.y > 1.5) {
-    return row < 2.5 ? moved : row < 3.5 ? (age > (k.x > 5.5 ? 1.4 : lasts()) ? vec4(s.x, 0, 0, 0) : vec4(s.x, 2, age, s.w)) : game.at(vec2(i, row))
+    return row < 2.5 ? moved : row < 3.5 ? (age > (k.x > 5.5 ? 1.4 : lasts()) ? vec4(s.x, 0, 0, 0) : vec4(s.x, 2, age, s.w)) : kept
   }
   if (moved.y < -0.16 && moved.w < 0) {
-    return row < 2.5 ? moved : row < 3.5 ? vec4(s.x, 3, 0, 0) : game.at(vec2(i, row))
+    return row < 2.5 ? moved : row < 3.5 ? vec4(s.x, 3, 0, 0) : kept
   }
   // The stroke is the line between the last two places of the blade.
   const a = game.at(vec2(0, 1))
   const b = game.at(vec2(1, 1))
   const go = vec2(a.xy - b.xy)
   const t = clamp(dot(vec2(g.xy - b.xy), go) / max(dot(go, go), 0.000001), 0, 1)
-  const gap = length(vec2(g.xy - b.xy - go * t))
+  // It is hit when the stroke touches what we see of it: a bright one even by a hair beside it, a dark one only well inside.
+  const off = vec2(b.xy + go * t - g.xy + 0.00001)
+  const gap = length(off)
+  const right = axisOf(0, s.x, k.x, s.z)
+  const up = axisOf(1, s.x, k.x, s.z)
+  const reach = k.z * spanOf(vec3((right * off.x + up * off.y) / gap), k.x) * (k.x > 5.5 ? 0.85 : 1.12)
   const spare = step(mouse().z, 0.5) * step(5.5, k.x)
-  if (gap < 0.075 && a.z > 0.55 && spare < 0.5 && g.y > 0) {
+  if (gap < reach && a.z > 0.55 && spare < 0.5 && g.y > 0) {
     const turned = atan(go.y, go.x)
     if (row < 2.5) {
-      return vec4(moved.x, moved.y, g.z * 0.5, max(g.w * 0.4, 0.12))
+      return vec4(moved.x, moved.y, g.z * 0.5, max(g.w * 0.6, 0.12))
     }
     if (row < 3.5) {
       return vec4(s.x, 2, 0, turned)
@@ -275,9 +334,41 @@ const stoneOf = (i: number, row: number): vec4 => {
       return vec4(k.x, s.z, k.z, 0)
     }
     const n = vec2(-sin(turned), cos(turned))
-    return vec4(vec3(axisOf(0, s.x, k.x, s.z) * n.x + axisOf(1, s.x, k.x, s.z) * n.y), clamp(dot(vec2(b.xy - g.xy), n) / k.z, -0.45, 0.45))
+    return vec4(vec3(right * n.x + up * n.y), clamp(dot(vec2(b.xy - g.xy), n) / k.z, -0.45, 0.45))
   }
-  return row < 2.5 ? moved : row < 3.5 ? vec4(s.x, 1, age, 0) : game.at(vec2(i, row))
+  return row < 2.5 ? moved : row < 3.5 ? vec4(s.x, 1, age, 0) : kept
+}
+
+// The last two dark stones that were cut burst into five puffs of smoke each. 0-4 and 7-11: a puff, xy, its radius, how it is turned.
+// 5 and 12: the dull wave around them, xy, radius, how strong. 6 and 13: how thick the smoke is, how hot, where in the noise.
+const smoke = (i: number): vec4 => {
+  let one = vec2(9, 0)
+  let two = vec2(9, 0)
+  for (let k = 0; k < 9; k++) {
+    const s = game.at(vec2(k, 3))
+    const age = s.y > 1.5 && s.y < 2.5 && game.at(vec2(k, 5)).x > 5.5 ? s.z : 9
+    if (age < one.x) {
+      two = one
+      one = vec2(age, k)
+    } else if (age < two.x) {
+      two = vec2(age, k)
+    }
+  }
+  const me = i < 6.5 ? one : two
+  const n = i < 6.5 ? i : i - 7
+  const age = me.x
+  const g = game.at(vec2(me.y, 2))
+  const seed = game.at(vec2(me.y, 3)).x
+  if (n > 5.5) {
+    return vec4(smoothstep(1.35, 0.25, age) * smoothstep(0, 0.08, age) * 0.9, exp(-age * 4), seed, 0)
+  }
+  if (n > 4.5) {
+    return vec4(g.xy, 0.05 + 0.3 * (1 - exp(-age * 3.4)), smoothstep(0.8, 0, age))
+  }
+  const id = seed + n * 3.7
+  const a = (n + 0.5) / 5 * TAU + seed
+  const spread = (0.05 + 0.1 * noise(id, 2)) * (1 - exp(-age * 4))
+  return vec4(g.x + cos(a) * spread, g.y + sin(a) * spread + age * 0.09, 0.075 + (0.08 + 0.07 * noise(id, 3)) * (1 - exp(-age * 2.4)), a + time * 0.4)
 }
 
 const game: Buffer = buffer({ size: [25, 7], float: 32, filter: 'nearest' }, p => {
@@ -294,11 +385,14 @@ const game: Buffer = buffer({ size: [25, 7], float: 32, filter: 'nearest' }, p =
   }
   const now = game.at(vec2(0, 0))
   const mood = game.at(vec2(1, 0))
+  if (i > 2.5) {
+    return i < 16.5 ? smoke(i - 3) : vec4(0, 0, 0, 0)
+  }
   if (i > 1.5) {
     const eye = game.at(vec2(2, 0))
     const m = mouse()
     const goal = m.z > 0.5 ? vec2(m.x * 0.02, (m.y - 0.5) * 0.016) : vec2(0.016 * sin(time * 0.21), 0.005 * sin(time * 0.29))
-    return vec4(mix(eye.xy, goal, 1 - exp(-dt * 1.3)), eye.z <= 0 ? 0.0167 : mix(eye.z, clamp(dt, 0.004, 0.05), 0.1), 0)
+    return vec4(mix(eye.xy, goal, 1 - exp(-dt * 1.3)), eye.z <= 0 ? 0.0167 : mix(eye.z, clamp(dt, 0.004, 0.05), 0.1), m.z)
   }
   let points = now.x
   let combo = now.y
@@ -579,7 +673,7 @@ const lantern = (x: number, y: number): vec4 => {
   c = lay(c, vec3(0, 0.3, 0.4), smoothstep(-0.002, 0.002, 0.005 - abs(length(vec2(x - 0.5, y - 0.915)) - 0.02)))
   const thread = 0.5 + 0.5 * sin(x * 900)
   c = lay(c, vec3(0.1, 0.35 + 0.4 * thread, 0.1), smoothstep(-0.002, 0.002, 0.015 - 0.05 * max(0.12 - y, 0) - abs(x - 0.5)) * step(y, 0.14) * step(0.03 + 0.012 * tile(x * 160, 1, 999, 9), y))
-  const barrel = 1 - pow(pow(abs(u), 2.5) + pow(abs(v), 3), 0.38)
+  const barrel = 1 - pow(pow(max(abs(u), 0.0001), 2.5) + abs(v * v * v), 0.38)
   if (barrel > -0.05) {
     const z = sqrt(max(1 - u * u * 0.98, 0.02))
     // Hoops of bamboo under the paper; they bend with the round body.
@@ -617,7 +711,7 @@ const crumb = (x: number, y: number, kind: number): vec4 => {
     f = vec3(h.x * 0.52, h.y, 0)
   } else if (kind < 2.5) {
     const px = (x - 0.1) / 0.8
-    const wide = 0.42 * pow(clamp(px, 0, 1), 0.62) * pow(1 - pow(clamp(px, 0, 1), 5), 0.5)
+    const wide = 0.42 * pow(clamp(px, 0.0001, 1), 0.62) * sqrt(1 - pow(clamp(px, 0.0001, 1), 5))
     f = vec3(min((wide - abs(y - 0.5)) * 0.8, 0.8 - abs(px - 0.5) * 1.6), 0.6 + 0.4 * px + 0.12 * sin((y - 0.5) * 60) * px, 0)
   } else {
     const lump = smoothstep(1, 0.15, length(vec2(x - 0.5, (y - 0.5) * 1.1)) * 2.2)
@@ -709,8 +803,14 @@ const cloth = buffer({ size: [512, 512], once: true, filter: 'mipmap', wrap: 're
     const d = length(q) / cr
     pock += (exp(-sq((d - 1) * 4)) * (q.x + q.y) / cr * 0.09 - 0.05 * smoothstep(1, 0.7, d)) * smoothstep(1.7, 1.3, d)
   }
-  const face = (0.86 - 0.5 * dark + 0.12 * (fine - 0.5) + 0.1 * (cloud - 0.5) + 0.3 * bright * (1 - 0.4 * dark) + pock) * (1 - 0.18 * pow(min(length(vec2(mx, my)), 1), 4))
+  const face = (0.86 - 0.5 * dark + 0.12 * (fine - 0.5) + 0.1 * (cloud - 0.5) + 0.3 * bright * (1 - 0.4 * dark) + pock) * (1 - 0.18 * sq(min(mx * mx + my * my, 1)))
   return vec4(smoothstep(0.2, 0.8, cloud), smoothstep(0.2, 0.8, wisp), smoothstep(0.2, 0.8, fine), clamp(face, 0, 1))
+})
+
+// Noise for smoke: x boils, y and z tear.
+const soot = buffer({ size: [128, 128], once: true, wrap: 'repeat' }, p => {
+  const lump = tile(p.uv.x * 8, p.uv.y * 8, 8, 8) * 0.5 + tile(p.uv.x * 20, p.uv.y * 20, 20, 20) * 0.3 + tile(p.uv.x * 44, p.uv.y * 44, 44, 44) * 0.2
+  return vec4(lump, tile(p.uv.x * 12, p.uv.y * 12, 12, 12), tile(p.uv.x * 19, p.uv.y * 19, 19, 19), 1)
 })
 
 // ---------------------------------------------------------------- the forest, painted once
@@ -760,9 +860,9 @@ const cane = (x: number, y: number, at: number, wide: number, seed: number, soft
   const to = normalize(vec3(m.x - x, (m.y - y) * 0.7, -0.24))
   const rim = max(dot(n, to), 0)
   const mid = normalize(vec3(to + vec3(0, 0, 1)))
-  const gloss = pow(max(dot(n, mid), 0), 60) * (0.35 + 0.65 * smoothstep(0.3, 0.7, streak))
+  const gloss = pow(max(dot(n, mid), 0.0001), 60) * (0.35 + 0.65 * smoothstep(0.3, 0.7, streak))
   const bright = exp(-length(vec2(m.x - x, m.y - y)) * 1.1)
-  const light = (rim * 0.75 + gloss * 0.8 + 0.25 * pow(1 - z, 3)) * (0.35 + 0.9 * bright) * (0.8 + 0.4 * ridge)
+  const light = (rim * 0.75 + gloss * 0.8 + 0.25 * pow(max(1 - z, 0.0001), 3)) * (0.35 + 0.9 * bright) * (0.8 + 0.4 * ridge)
   const body = (0.24 + 0.5 * z) * (0.72 + 0.5 * streak) * (1 + 0.7 * powder + 0.5 * ridge) * (1 - 0.6 * groove)
   const cover = smoothstep(w + soft, w - soft, abs(x - at))
   return vec4(vec3(clamp(light * (1 - 0.5 * groove), 0, 1), clamp(warmth(x, y, n) * (0.7 + 0.5 * streak) * (1 - 0.5 * groove) * 2, 0, 1), clamp(body, 0, 1)) * cover, cover)
@@ -924,7 +1024,7 @@ const boulder = (px: number, py: number, k: vec4, i: number): number => {
     a = a * 0.36
     f = f * 2.2
   }
-  const r = 1 - pow(pow(abs(qx), 2.3) + pow(abs(qy), 2), 0.9) + rough * 0.5
+  const r = 1 - pow(pow(max(abs(qx), 0.0001), 2.3) + qy * qy, 0.9) + rough * 0.5
   return sqrt(max(r, 0)) * k.w * 0.8 + rough * 0.03 * step(0, r)
 }
 
@@ -1020,7 +1120,7 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
       const n = normalize(vec3((z0 - boulder(px + o, py, k, i)) / o, (z0 - boulder(px, py + o, k, i)) / o, 0.95))
       const to = normalize(vec3(m.x - x, m.y - y, -0.1))
       const lit = max(dot(n, to), 0)
-      const wet = pow(max(dot(n, normalize(vec3(to + vec3(0, 0, 1)))), 0), 34)
+      const wet = pow(max(dot(n, normalize(vec3(to + vec3(0, 0, 1)))), 0.0001), 34)
       const moss = smoothstep(0.42, 0.72, tile(x * 26, y * 34, 999, 999) * 0.7 + 0.3 * n.y)
       const grit = 0.75 + 0.5 * tile(x * 190, y * 190, 9999, 9999)
       const dim = 1 - 0.72 * sunk
@@ -1030,6 +1130,7 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
     }
   }
   // Grass that hangs over, in tufts.
+  const lamplight = clamp(warmth(x, y, vec3(0, 0.3, 1)), 0, 1)
   for (let i = 0; i < 36; i++) {
     const side = mod(i, 2) * 2 - 1
     const tuft = floor(i / 12)
@@ -1037,7 +1138,7 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
     const high = (0.1 + 0.1 * noise(i, 72)) * (1 - 0.2 * tuft)
     const way = noise(i, 73) - 0.5
     const f = leaf(x, y, gx, -0.02, 1.5708 - way * 1.1, high, 0.03, way * 1.3)
-    c = onto(c, vec4(vec4(f.y * 0.16 * noise(i, 75) + f.z * 0.3 * f.y, clamp(warmth(x, y, vec3(0, 0.3, 1)), 0, 1), 0.26 * f.y, 1) * smoothstep(-0.0012, 0.0012, f.x)))
+    c = onto(c, vec4(vec4(f.y * 0.16 * noise(i, 75) + f.z * 0.3 * f.y, lamplight, 0.26 * f.y, 1) * smoothstep(-0.0012, 0.0012, f.x)))
   }
   // Pampas grass on both banks: foot from the side of the window, height, bow.
   const reeds = [vec4(0.03, 0, 0.36, -1), vec4(0.075, -0.03, 0.29, -0.8), vec4(-0.015, 0.02, 0.44, -0.85), vec4(0.115, -0.04, 0.22, -1.1), vec4(-0.275, -0.05, 0.27, 0.9), vec4(-0.3, -0.04, 0.33, 0.7), vec4(-0.245, -0.06, 0.2, 1.15)]
@@ -1066,6 +1167,56 @@ const branch = buffer({ once: true }, p => {
     two = onto(two, spray(vec4(b, abs(b.x - 0.5) < 0.5 && abs(b.y - 0.5) < 0.5 ? 5 : -1, 0), 0))
   }
   return vec4(one.r, one.a, two.r, two.a)
+})
+
+// How far it is to the middle of the moon.
+const toMoon = (x: number, y: number): number => {
+  const m = moon()
+  return length(vec2(x - m.x, y - m.y))
+}
+
+// How much light hangs in the mist, d away from the moon and at a height y.
+const glowAt = (d: number, y: number): number => {
+  return 0.035 + 1.5 * exp(-d * 3.6) + 0.1 * exp(-max(y - SHORE, 0) * 6)
+}
+
+// 1 where something would stand before the moon: there it is black, with no light on our side.
+const against = (d: number): number => {
+  return smoothstep(1.35, 0.95, d / moon().z)
+}
+
+// The bright face of the moon, as light.
+const moonAt = (x: number, y: number): number => {
+  const m = moon()
+  const face = cloth.sample(vec2(0.5 + clamp(vec2(x - m.x, y - m.y) * (0.46 / m.z), -0.483, 0.483))).a
+  return 0.07 + 1.42 * face * face * (0.3 + 0.7 * face)
+}
+
+// Its light in the air around it.
+const haloAt = (d: number): number => {
+  const off = max(d - moon().z, 0)
+  const wide = exp(-off * 5)
+  return 0.16 * wide * wide * wide + 0.07 * wide
+}
+
+// The place without its colours, small: how much light of the mist, of the moon and of the lanterns (square roots) there is,
+// for the pond to mirror, and where the moon is not covered, for the shafts of its light.
+const hush = buffer({ size: [480, 256], once: true }, p => {
+  const x = (p.uv.x - 0.5) * ratio()
+  const y = max(p.uv.y, SHORE + 0.004)
+  const m = moon()
+  const d = toMoon(x, y)
+  const glow = glowAt(d, y)
+  const disc = smoothstep(m.z + 0.002, m.z - 0.002, d)
+  const face = moonAt(x, y)
+  const f = far.sample(vec2(x / ratio() / 1.04 + 0.5, y))
+  const t = middle.sample(vec2(x / ratio() / 1.05 + 0.5, y))
+  const one = f.x * (1 - 0.75 * disc)
+  const two = f.z * (1 - 0.6 * disc)
+  const air = mix(mix(1 - 0.75 * disc, 0.2, one), 0.12, two) * (1 - t.a) + 0.1 * t.b
+  const lit = ((mix(haloAt(d), face, disc) * (1 - one) + f.y * 0.05 * glow) * (1 - two) + f.w * 0.08 * glow) * (1 - t.a) + t.r * t.r * 0.45 * (1 - 0.93 * against(d))
+  const open = (1 - f.x * 0.5) * (1 - f.z) * (1 - t.a) * (1 - 0.8 * close.sample(vec2(x / ratio() / 1.08 + 0.5, p.uv.y), 2).a)
+  return vec4(sqrt(vec3(clamp(vec3(air * glow / 1.6, lit / 1.6, t.g * t.g * 0.7), 0, 1))), open * exp(-sq(toMoon(x, p.uv.y) / m.z) * 1.6))
 })
 
 // ---------------------------------------------------------------- the stones
@@ -1100,24 +1251,36 @@ const lowerOf = (kind: number): vec4 => {
   return vec4(all[floor(kind)]!)
 }
 
-// Cosines (0) and sines (1) of the four directions. The middle ring of most cuts is turned by half a face.
-const turnOf = (kind: number, r: number, which: number): vec4 => {
-  if (r > 0.5 && r < 1.5 && abs(kind - 2.5) != 1.5) {
-    return which < 0.5 ? vec4(0.924, 0.383, -0.383, -0.924) : vec4(0.383, 0.924, 0.924, 0.383)
-  }
-  return which < 0.5 ? vec4(1, 0.707, 0, -0.707) : vec4(0, 0.707, 1, 0.707)
+// Where the first face of a ring looks. The middle ring of most cuts is turned by half a face.
+const turnOf = (kind: number, r: number): vec2 => {
+  return vec2(r > 0.5 && r < 1.5 && abs(kind - 2.5) != 1.5 ? vec2(0.9239, 0.3827) : vec2(1, 0))
+}
+
+// A flat vector along the four directions of a ring; `g` is where its first face looks.
+const onRing = (x: number, z: number, g: vec2): vec4 => {
+  const a = x * g.x + z * g.y
+  const b = z * g.x - x * g.y
+  return vec4(a, (a + b) * 0.7071, b, (b - a) * 0.7071)
 }
 
 // The normal of a ring from the weights of its faces, those on one side and those across.
-const lean = (g: vec4, c: vec4, n: vec4, near: vec4, across: vec4): vec3 => {
-  const all = dot(vec4(near + across), vec4(1, 1, 1, 1))
+const lean = (tilt: number, g: vec2, near: vec4, across: vec4): vec3 => {
+  const all = 1 / max(dot(vec4(near + across), vec4(1, 1, 1, 1)), 1)
   const more = vec4(near - across)
-  return vec3(vec3(g.x * dot(more, c), g.y * all, g.x * dot(more, n)) / all)
+  const a = dot(more, vec4(1, 0.7071, 0, -0.7071)) * all
+  const b = dot(more, vec4(0, 0.7071, 1, 0.7071)) * all
+  return vec3(a * g.x - b * g.y, tilt, a * g.y + b * g.x)
 }
 
-const most = (a: vec4, b: vec4): number => {
-  const c = vec4(max(a, b))
-  return max(max(c.x, c.y), max(c.z, c.w))
+// The largest of eight parts v / d, as its v and its d: found without dividing, because no d is below 0.
+const largest = (v1: vec4, d1: vec4, v2: vec4, d2: vec4): vec2 => {
+  const one = vec4(step(v2 * d1, v1 * d2))
+  const v = vec4(mix(v2, v1, one))
+  const d = vec4(mix(d2, d1, one))
+  const two = vec2(step(v.yw * d.xz, v.xz * d.yw))
+  const a = vec2(mix(v.yw, v.xz, two))
+  const b = vec2(mix(d.yw, d.xz, two))
+  return vec2(a.x * b.y >= a.y * b.x ? vec2(a.x, b.x) : vec2(a.y, b.y))
 }
 
 // The nearest way out from a place inside the stone: the face there and how far. Its normal gets shorter near an edge, as wide as `soft`.
@@ -1127,42 +1290,40 @@ const leave = (o: vec3, w: vec3, kind: number, cut: vec4, soft: number): vec4 =>
   const one = upperOf(kind)
   const two = middleOf(kind)
   const three = lowerOf(kind)
-  // `best` is one over the way: the largest wins, and faces that we go away from fall below 0. `pace`: how straight we meet that face.
+  const sharp = 1 / max(soft, 0.0001)
+  // `way`: how far it is to the nearest face so far. `pace`: how straight we meet it.
   const down = top > 0 ? 1 : -1
+  const height = max((top - o.y) * down, 0.0001)
   let pace = max(w.y * down, 0.02)
-  let best = max(w.y * down / max((top - o.y) * down, 0.0001), 0.01)
+  let way = min(height / max(w.y * down, 0.000001), 100)
   let n = vec3(0, down, 0)
   const v0 = dot(w, cut.xyz)
-  const b0 = v0 / max(cut.w - dot(o, cut.xyz), 0.0001)
-  if (b0 > best) {
-    best = b0
+  const d0 = max(cut.w - dot(o, cut.xyz), 0.0001)
+  if (v0 * way > d0) {
+    way = min(d0 / max(v0, 0.000001), 100)
     pace = v0
     n = vec3(cut.xyz)
   }
   for (let r = 0; r < 3; r++) {
     const g = r < 0.5 ? one : r < 1.5 ? two : three
-    const c = turnOf(kind, r, 0)
-    const d = turnOf(kind, r, 1)
-    const a = vec4((c * w.x + d * w.z) * g.x)
-    const b = vec4((c * o.x + d * o.z) * g.x)
-    const room = vec4(reach * g.z + g.w - g.y * o.y)
+    const first = vec2(turnOf(kind, r) * g.x)
+    const a = onRing(w.x, w.z, first)
+    const b = onRing(o.x, o.z, first)
+    const room = vec4(reach * g.z + (g.w - g.y * o.y))
     const d1 = vec4(max(room - b, vec4(0.0001, 0.0001, 0.0001, 0.0001)))
     const d2 = vec4(max(room + b, vec4(0.0001, 0.0001, 0.0001, 0.0001)))
     const v1 = vec4(g.y * w.y + a)
     const v2 = vec4(g.y * w.y - a)
-    const q1 = vec4(v1 / d1)
-    const q2 = vec4(v2 / d2)
-    const m = most(q1, q2)
-    if (m > 0.01) {
-      const v = dot(vec4(step(m, q1)), v1) + dot(vec4(step(m, q2)), v2)
-      const k = 1 / (m * soft)
-      const f = clamp(0.5 + 0.5 * (m - best) / best * (m > best ? pace : v) * k, 0, 1)
-      n = vec3(mix(n, lean(g, c, d, vec4(max(1 - (m - q1) * d1 * k, vec4(0, 0, 0, 0))), vec4(max(1 - (m - q2) * d2 * k, vec4(0, 0, 0, 0)))), f))
-      pace = m > best ? v : pace
-      best = max(best, m)
+    const best = largest(v1, d1, v2, d2)
+    if (best.x > best.y * 0.01) {
+      const far = min(best.y / max(best.x, 0.000001), 100)
+      const f = clamp(0.5 + (way - far) * (far < way ? pace : best.x) * sharp * 0.5, 0, 1)
+      n = vec3(mix(n, lean(g.y, first, vec4(clamp(1 - (d1 - v1 * far) * sharp, 0, 1)), vec4(clamp(1 - (d2 - v2 * far) * sharp, 0, 1))), f))
+      pace = far < way ? best.x : pace
+      way = min(way, far)
     }
   }
-  return vec4(n, 1 / best)
+  return vec4(n, way)
 }
 
 // The light of the mist as a stone shows it: almost without colour, so that its own stays pure.
@@ -1200,11 +1361,17 @@ const tintOf = (kind: number): vec3 => {
   return vec3(all[floor(kind)]!)
 }
 
-// `keen` 1: light and dark as they are. Less: the same faces with less between them, for a picture that must be calm.
+// `keen` 1: light and dark as they are. Less: the same faces with less contrast, for stones that change so quickly that they
+// would flicker.
 const calmer = (c: vec3, keen: number): vec3 => {
   const y = dot(c, vec3(0.3, 0.6, 0.1)) + 0.0001
   const lit = 2.4 * (1 - exp(-y / 2.4)) / 0.08
   return vec3(c * (0.08 * pow(lit, 0.5 + 0.5 * keen) / y))
+}
+
+// The fifth power: how much more glass mirrors at a flat angle.
+const fifth = (x: number): number => {
+  return x * x * x * x * x
 }
 
 // A stone seen from the front: q runs a little beyond -1 and 1; r, u: the screen's right and up in the stone's own space.
@@ -1218,7 +1385,8 @@ const stone = (q: vec2, r: vec3, u: vec3, kind: number, cut: vec4, shift: vec3, 
   const one = upperOf(kind)
   const two = middleOf(kind)
   const three = lowerOf(kind)
-  const slope = w.y + (w.y < 0 ? -0.00001 : 0.00001)
+  // How far the ray goes until it meets the flat face at the top.
+  const table = (top - o.y) / max(abs(w.y), 0.00001) * (w.y < 0 ? -1 : 1)
   let tin = -9
   let tout = 19
   let n = vec3(0, 1, 0)
@@ -1227,55 +1395,57 @@ const stone = (q: vec2, r: vec3, u: vec3, kind: number, cut: vec4, shift: vec3, 
   let coming = max(abs(w.y), 0.02)
   let leaving = abs(w.y)
   if (top > 0 && w.y < 0) {
-    tin = (top - o.y) / slope
+    tin = table
   } else if (top < 0 && w.y < 0) {
-    tout = (top - o.y) / slope
+    tout = table
   } else if (top < 0) {
-    tin = (top - o.y) / slope
+    tin = table
     n = vec3(0, -1, 0)
   } else {
-    tout = (top - o.y) / slope
+    tout = table
   }
+  const sharp = 1 / (soft * 1.4)
   for (let r = 0; r < 3; r++) {
     const g = r < 0.5 ? one : r < 1.5 ? two : three
-    const c = turnOf(kind, r, 0)
-    const d = turnOf(kind, r, 1)
-    const a = vec4((c * w.x + d * w.z) * g.x)
-    const b = vec4((c * o.x + d * o.z) * g.x)
-    const room = vec4(reach * g.z + g.w - g.y * o.y)
+    const first = vec2(turnOf(kind, r) * g.x)
+    const a = onRing(w.x, w.z, first)
+    const b = onRing(o.x, o.z, first)
+    const room = vec4(reach * g.z + (g.w - g.y * o.y))
     const v1 = vec4(g.y * w.y + a)
     const v2 = vec4(g.y * w.y - a)
-    const s1 = vec4(step(0, v1))
-    const s2 = vec4(step(0, v2))
-    const h1 = vec4((room - b) / (v1 + s1 * 0.00002 - 0.00001))
-    const h2 = vec4((room + b) / (v2 + s2 * 0.00002 - 0.00001))
-    const i1 = vec4(mix(h1, vec4(-99, -99, -99, -99), s1))
-    const i2 = vec4(mix(h2, vec4(-99, -99, -99, -99), s2))
-    const m = most(i1, i2)
-    const v = max(-dot(vec4(step(m, i1)), v1) - dot(vec4(step(m, i2)), v2), 0.02)
-    const f = clamp(0.5 + 0.5 * (m - tin) * (m > tin ? coming : v) / (soft * 1.4), 0, 1)
+    const p1 = vec4(abs(v1))
+    const p2 = vec4(abs(v2))
+    // Faces that look at us are where the ray comes in, the others where it goes out.
+    const i1 = vec4(mix(b - room, vec4(-99, -99, -99, -99), step(0, v1)))
+    const i2 = vec4(mix(-b - room, vec4(-99, -99, -99, -99), step(0, v2)))
+    const enter = largest(i1, p1, i2, p2)
+    const m = clamp(enter.x / max(enter.y, 0.00001), -9, 19)
+    const v = max(enter.y, 0.02)
+    const f = clamp(0.5 + 0.5 * (m - tin) * (m > tin ? coming : v) * sharp, 0, 1)
     if (f > 0) {
-      n = vec3(mix(n, lean(g, c, d, vec4(max(1 - (m - i1) * abs(v1) / (soft * 1.4), vec4(0, 0, 0, 0))), vec4(max(1 - (m - i2) * abs(v2) / (soft * 1.4), vec4(0, 0, 0, 0)))), f))
+      n = vec3(mix(n, lean(g.y, first, vec4(clamp(1 - (m * p1 - i1) * sharp, 0, 1)), vec4(clamp(1 - (m * p2 - i2) * sharp, 0, 1))), f))
       coming = m > tin ? v : coming
       tin = max(tin, m)
     }
-    const o1 = vec4(mix(vec4(-99, -99, -99, -99), -h1, s1))
-    const o2 = vec4(mix(vec4(-99, -99, -99, -99), -h2, s2))
-    const last = most(o1, o2)
-    if (-last < tout) {
-      tout = -last
-      leaving = dot(vec4(step(last, o1)), v1) + dot(vec4(step(last, o2)), v2)
+    const o1 = vec4(mix(vec4(-99, -99, -99, -99), b - room, step(0, v1)))
+    const o2 = vec4(mix(vec4(-99, -99, -99, -99), -b - room, step(0, v2)))
+    const exit = largest(o1, p1, o2, p2)
+    if (-exit.x < tout * exit.y) {
+      tout = clamp(-exit.x / max(exit.y, 0.00001), -9, 19)
+      leaving = exit.y
     }
   }
-  const v0 = dot(w, cut.xyz)
-  const h0 = (cut.w - dot(o, cut.xyz)) / (v0 + (v0 < 0 ? -0.00001 : 0.00001))
-  if (v0 >= 0) {
+  // The face of the cut. It is never quite edge on: a half would shine as a whole then.
+  const steepness = dot(w, cut.xyz)
+  const v0 = max(abs(steepness), 0.00001)
+  const h0 = (cut.w - dot(o, cut.xyz)) / v0 * (steepness < 0 ? -1 : 1)
+  if (steepness >= 0) {
     if (h0 < tout) {
       tout = h0
       leaving = v0
     }
   } else {
-    fresh = clamp(0.5 - 0.5 * (h0 - tin) * v0 / (soft * 1.4), 0, 1)
+    fresh = clamp(0.5 + 0.5 * (h0 - tin) * v0 * sharp, 0, 1)
     n = vec3(mix(n, cut.xyz, fresh))
     tin = max(tin, h0)
   }
@@ -1284,21 +1454,22 @@ const stone = (q: vec2, r: vec3, u: vec3, kind: number, cut: vec4, shift: vec3, 
   let nn = normalize(n)
   // How far inside its outline, in points of the screen.
   const steep = 1 / max(-dot(w, nn), 0.03) + 1 / max(leaving, 0.03) - 1.4
-  const inside = (tout - tin) / (steep * soft)
+  const inside = (tout - tin) / (max(steep, 0.6) * soft)
   const cover = clamp(inside + 0.5, 0, 1)
   if (cover <= 0) {
     return vec4(0, 0, 0, 0)
   }
-  const glass = kind > 4.5 ? 1 / 2.2 : 1 / 1.72
-  const face = max(-dot(w, nn), 0)
-  const fres = 0.06 + 0.94 * pow(1 - face, 5)
+  // How much it bends light: diamond, then the others.
+  const dense = kind > 4.5 ? 2.2 : 1.72
+  const face = clamp(-dot(w, nn), 0, 1)
+  const fres = 0.06 + 0.94 * fifth(1 - face)
   // Mirror on the outside.
   const from = vec3(o + w * tin)
   // A fresh face is broken glass: shallow waves run over it from one corner, ever closer and fainter.
-  const way0 = vec3(from - vec3(0.5, 0.35, -0.4))
-  const far0 = length(way0)
-  const wave = sin(far0 * (14 + 5 * far0)) * exp(-far0 * 0.7)
-  nn = normalize(vec3(nn + way0 * (fresh * 0.17 * wave / max(far0, 0.05))))
+  const blow = vec3(from - vec3(0.5, 0.35, -0.4))
+  const ring = length(blow)
+  const wave = sin(ring * (14 + 5 * ring)) * exp(-ring * 0.7)
+  nn = normalize(vec3(nn + blow * (fresh * 0.17 * wave / max(ring, 0.05))))
   // Edges shine only where they look at the moon, sharp ones less: a gleam thinner than a point would break into dots.
   const moonward = max(dot(nn, r) * 0.66 + dot(nn, u) * 0.75, 0)
   const crest = moonward * moonward * moonward * dot(n, n)
@@ -1321,53 +1492,57 @@ const stone = (q: vec2, r: vec3, u: vec3, kind: number, cut: vec4, shift: vec3, 
   const shine = vec3(mirrored(vec3(dot(bounced, r), dot(bounced, u), dot(bounced, f))) * (min(fres, 0.35) * (1 - 0.9 * min(edge * 6, 1)) * smoothstep(0.05, 0.3, face) * (1 - fresh)))
   let light = vec3(0, 0, 0)
   // Then into the stone, and around in it.
-  const k = 1 - glass * glass * (1 - face * face)
-  let d = normalize(vec3(w * glass + nn * (glass * face - sqrt(max(k, 0)))))
+  const thinner = 1 / dense
+  let d = normalize(vec3(w * thinner + nn * (thinner * face - sqrt(1 - thinner * thinner * (1 - face * face)))))
   // It starts a point below the surface: at an edge it would leave at once by the next face.
   let at = vec3(from - nn * (soft * 2))
   let through = vec3(1, 1, 1) * ((1 - fres) * smoothstep(0.03, 0.16, face))
   const thirst = drink(kind)
   const rest = vec3(softHaze() * 0.42 + pale() * 0.03)
   const sparkle = step(4.5, kind)
+  // A diamond is all light and dark, most where it hangs still.
+  const bold = sparkle * keen * 1.1
   // Some colour even where it is thin.
   let way = 0.2 + 0.45 * fresh
   let thin = 0
   for (let b = 0; b < 3; b++) {
-    const e = leave(at, d, kind, cut, soft * (1.4 - 0.5 * sparkle))
+    // Every turn inside the stone spreads the rays: its edges must get softer, or they would break into dots.
+    const e = leave(at, d, kind, cut, soft * (1.4 + 3 * b - bold * (0.2 + 2 * b)))
     way += e.w
     thin = b < 0.5 ? smoothstep(soft * 8, soft, e.w) : thin
     at = vec3(at + d * (e.w * 0.9995))
     // An edge would glitter: it gets the light of the whole wood instead.
-    const bent = (1 - exp((dot(e.xyz, e.xyz) - 1) * 30)) * smoothstep(0, soft * 6, e.w)
+    const bent = (1 - exp(min(dot(e.xyz, e.xyz) - 1, 0) * 30)) * smoothstep(0, soft * 6, e.w)
     const now = vec3(through * exp(-thirst * way))
-    light = vec3(light + now * bent * rest * (1 - 0.6 * sparkle))
+    light = vec3(light + now * bent * rest * (1 - 0.5 * sparkle))
     through = vec3(through * (1 - bent))
     const m = normalize(vec3(-e.xyz))
-    const c = max(-dot(d, m), 0)
-    const bend = (1 - c * c) / (glass * glass)
+    const c = clamp(-dot(d, m), 0, 1)
+    const bend = (1 - c * c) * dense * dense
     const next = vec3(d + m * (2 * c))
     if (bend < 1) {
-      const out = normalize(vec3(d / glass + m * (c / glass - sqrt(1 - bend))))
-      const kept = 0.07 + 0.93 * pow(1 - sqrt(1 - bend), 5)
+      const straight = sqrt(max(1 - bend, 0))
+      const out = vec3(d * dense + m * (c * dense - straight))
+      const kept = 0.07 + 0.93 * fifth(1 - straight)
       // The world is near: from one end of a face to the other it changes.
       const wide = normalize(vec3(out + at * 0.42))
       const seen = vec3(around(vec3(dot(wide, r), dot(wide, u), dot(wide, f))) * (1 - kept))
       // A diamond parts the colours, but only here and there.
-      const way1 = dot(wide, r) * 17 + dot(wide, u) * 9
-      const parted = vec3(1 + sparkle * 0.75 * smoothstep(0.72, 1, sin(way1 * 0.37 + b * 2)) * cos(vec3(0, 2.1, 4.2) + way1))
-      light = vec3(light + now * (1 - bent) * seen * parted * (1 + 1.4 * sparkle))
+      const hue = dot(wide, r) * 17 + dot(wide, u) * 9
+      const parted = vec3(1 + sparkle * 0.9 * smoothstep(0.55, 1, sin(hue * 0.37 + b * 2)) * cos(vec3(0, 2.1, 4.2) + hue))
+      light = vec3(light + now * (1 - bent) * seen * parted * (1 + 1.4 * bold))
       through = vec3(through * kept)
     }
     d = next
   }
-  light = vec3(light + through * exp(-thirst * way) * rest * (0.3 + 1.7 * sq(dot(vec3(d + at * 0.5), u))))
-  // A diamond is all light and dark, as long as the picture is calm.
-  const bold = sparkle * min(keen * 1.15, 1)
+  light = vec3(clamp(light + through * exp(-thirst * way) * rest * (0.3 + 1.7 * sq(dot(vec3(d + at * 0.5), u))), 0, 999))
   light = vec3(light * mix(1, dot(light, vec3(0.3, 0.5, 0.2)) * 70 + 0.25, bold))
   // A little light stays in the stone, most on the side away from the moon. Edges and rim have one calm colour, or they would glitter.
   const tint = vec3(exp(-thirst * 0.55))
   const shade = clamp(0.5 - 0.42 * (q.x * 0.55 + q.y * 0.83), 0, 1)
-  const plain = vec3(tint * (0.05 + 0.1 * (1 - shade)) + (pale() * 0.5 + tint * 0.6) * (crest * keen))
+  const plain = vec3(tint * (0.05 + 0.1 * (1 - shade)) + (pale() * 0.5 + tint * 0.6) * (crest * keen * 0.6))
+  // From one face to the next the ray may sweep past a lamp: such a glint is thinner than a point and would be a row of dots.
+  light = vec3(mix(light, min(light, plain * 2), min(edge * 1.5, 1)))
   const rim = 0.8 * keen * keen * keen * smoothstep(3, 0.5, inside) * smoothstep(0.4, 0.15, tout - tin)
   light = vec3(mix(vec3(light + tint * tint * ((0.012 + 0.09 * shade * shade) * (1 - 0.9 * bold))), plain, max(max(edge * 0.4, thin * 0.3), rim)) + shine)
   // The cut is hot at its border and along the waves of the break.
@@ -1381,99 +1556,18 @@ const stone = (q: vec2, r: vec3, u: vec3, kind: number, cut: vec4, shift: vec3, 
 // Where we stand: a little aside, after the mouse. The painted depths follow it only sideways, because pictures are
 // read much faster while y stays that of the screen.
 const eyeAt = (): vec2 => {
-  return vec2(game.at(vec2(2, 0)).xy)
-}
-
-// How far it is to the middle of the moon.
-const toMoon = (x: number, y: number): number => {
-  const m = moon()
-  return length(vec2(x - m.x, y - m.y))
-}
-
-// How much light hangs in the mist, d away from the moon and at a height y.
-const glowAt = (d: number, y: number): number => {
-  return 0.035 + 1.5 * exp(-d * 3.6) + 0.1 * exp(-max(y - SHORE, 0) * 6)
-}
-
-// 1 where something would stand before the moon: there it is black, with no light on our side.
-const against = (d: number): number => {
-  return smoothstep(1.35, 0.95, d / moon().z)
+  return vec2(cellOf(2, 0).xy)
 }
 
 // Wind: a slow lean that grows with height, and trembling leaves.
-const wind = (x: number, y: number, much: number): number => {
-  return much * y * y * (sin(time * 0.55 + x * 2.3) + 0.5 * sin(time * 0.93 + x * 5.1 + 1)) + much * 0.1 * smoothstep(0.35, 0.8, y) * sin(time * 2.3 + x * 31 + y * 23)
+const wind = (x: number, y: number): number => {
+  return y * y * (sin(time * 0.55 + x * 2.3) + 0.5 * sin(time * 0.93 + x * 5.1 + 1)) + 0.1 * smoothstep(0.35, 0.8, y) * sin(time * 2.3 + x * 31 + y * 23)
 }
-
-const stage = buffer({ float: 16 })
-
-// The sky, the moon and three depths of canes. Alpha says how much sky is seen: the rays start there.
-const back = shapes({ count: 4, instances: 1, cover: 0.77, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
-  return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : SHORE * 2 - 1.02), a: vec4(haze(), flame()), b: vec4(pale(), 0) }
-}, s => {
-  const x = (s.uv.x - 0.5) * ratio()
-  const y = s.uv.y
-  const e = eyeAt().x
-  const m = moon()
-  const d = toMoon(x, y)
-  const glow = glowAt(d, y)
-  const moonlight = vec3(s.b.rgb)
-  const air = vec3(night() + s.a.rgb * glow)
-  const leaves = jade()
-  const face = cloth.sample(vec2(0.5 + clamp((x - m.x) / m.z, -1.05, 1.05) * 0.46, 0.5 + clamp((y - m.y) / m.z, -1.05, 1.05) * 0.46)).a
-  const disc = smoothstep(m.z + 0.0012, m.z - 0.0012, d)
-  let c = vec3(air + moonlight * (0.16 * exp(-max(d - m.z, 0) * 15) + 0.07 * exp(-max(d - m.z, 0) * 5)) * (1 - disc))
-  c = vec3(mix(c, vec3(moonlight * moonlight * (0.07 + 1.42 * face * face * (0.3 + 0.7 * face)) + air * 0.25), disc))
-  const blown = wind(x, y, 0.0032)
-  const f = far.sample(vec2((x - e * 0.25 + blown * 0.4) / ratio() / 1.04 + 0.5, y))
-  c = vec3(mix(c, vec3(air * 0.2), f.x * (1 - 0.75 * disc)) + moonlight * (f.y * 0.05 * glow))
-  const nearer = far.sample(vec2((x - e * 0.55 + blown * 0.65) / ratio() / 1.04 + 0.5, y))
-  c = vec3(mix(c, vec3(air * 0.12), nearer.z * (1 - 0.6 * disc)) + moonlight * (nearer.w * 0.08 * glow))
-  const t = middle.sample(vec2((x - e + blown) / ratio() / 1.05 + 0.5, y))
-  c = vec3(c * (1 - t.a) + (moonlight * leaves * (t.r * t.r * 4.5) + leaves * (0.22 * t.b)) * (1 - 0.93 * against(d)) + fire() * (t.g * t.g * 0.7 * s.a.w) + air * (0.1 * t.b))
-  return vec4(c, (1 - f.x * 0.5) * (1 - nearer.z) * (1 - t.a))
-})
 
 // Lanterns swing about a point high above them.
 const swingOf = (n: number): number => {
   return 0.035 * sin(time * (0.7 + n * 0.07) + n * 1.9) + 0.012 * sin(time * 1.9 + n)
 }
-
-// Lanterns and their cords.
-const lamps = shapes({ count: 4, instances: 12, cover: 0.095, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const n = floor(i / 2)
-  const cord = i - n * 2
-  const l = lamp(n)
-  const e = eyeAt()
-  const cx = mod(v, 2) * 2 - 1
-  const cy = floor(v / 2) * 2 - 1
-  const deep = l.z / 0.066
-  const swing = swingOf(n)
-  const x = cord > 0.5 ? cx * 0.0011 : cx * l.z * 1.064
-  const y = cord > 0.5 ? (cy > 0 ? 0.2 : l.z * 1.4 - 0.5) : cy * l.z * 1.52 - 0.5
-  return { at: place(l.x + e.x * (0.4 + deep) + x * cos(swing) - y * sin(swing), l.y + e.y * (0.4 + deep) + 0.5 + x * sin(swing) + y * cos(swing)), a: vec4(cx, cy, cord, n), b: vec4(deep, 0, 0, 0) }
-}, s => {
-  const veil = clamp(1.05 - s.b.x, 0, 0.8) * 0.8
-  if (s.a.z > 0.5) {
-    return vec4(vec4(night() * 0.5, 1) * (smoothstep(1, 0.4, abs(s.a.x)) * (1 - veil)))
-  }
-  const beat = (0.94 + 0.06 * sin(time * 1.7 + s.a.w * 2.1)) * flame()
-  const t = small.sample(vec2(0.25 + s.a.x * 0.175, 0.5 + s.a.y * 0.5))
-  const heat = t.r / max(t.a, 0.01)
-  const lit = vec3((fire() * vec3(1, 0.62, 0.34) * (0.55 * heat) + fire() * (0.75 * heat * heat) + vec3(1, 0.72, 0.34) * (0.75 * pow(heat, 6))) * (t.a * beat))
-  return vec4(vec3(lit * (1 - veil * 0.5) + night() * t.g * 0.8 + pale() * (t.b * 0.07) + fire() * (t.g * 0.02)), t.a * (1 - veil * 0.5))
-})
-
-// The picture so far at a quarter of its size: what the pond mirrors (as a square root), and where the sky is open.
-const still = buffer({ size: [480, 256] }, p => {
-  const o = vec2(0.25 / res)
-  const y = max(p.uv.y, SHORE + 0.004)
-  const c = vec4((stage.sample(vec2(p.uv.x - o.x, y - o.y)) + stage.sample(vec2(p.uv.x + o.x, y - o.y)) + stage.sample(vec2(p.uv.x - o.x, y + o.y)) + stage.sample(vec2(p.uv.x + o.x, y + o.y))) * 0.25)
-  const m = moon()
-  const d = length(vec2((p.uv.x - 0.5) * ratio() - m.x, p.uv.y - m.y))
-  const t = close.sample(vec2(((p.uv.x - 0.5) * ratio() - eyeAt().x * 1.9) / ratio() / 1.08 + 0.5, p.uv.y), 2).a
-  return vec4(sqrt(vec3(clamp(c.rgb / 1.3, 0, 1))), clamp(c.a, 0, 1) * (1 - 0.8 * t) * exp(-sq(d / m.z) * 1.6))
-})
 
 // Light that hangs in the mist. x: shafts through the canes, how much of the moon is seen on the way to its middle.
 // y, z, w: the glow of lanterns and stones, as a square root.
@@ -1483,17 +1577,17 @@ const rays = buffer({ scale: 0.15 }, p => {
   const to = vec2(here - m.xy)
   const off = length(to)
   const from = vec2(to * min(m.z * 1.5 / max(off, 0.001), 1))
+  const e = eyeAt()
   let sum = 0
   for (let i = 0; i < 40; i++) {
     const f = (i + 0.5) / 40
-    sum += still.sample(vec2(0.5 + (m.x + from.x * f) / ratio(), m.y + from.y * f)).a
+    sum += hush.sample(vec2(0.5 + (m.x - 1.2 * e.x + from.x * f) / ratio(), m.y + from.y * f)).a
   }
   // Finer shafts: gaps between the leaves that we do not see.
   const turned = atan(to.y, to.x) / TAU
   const gaps = cloth.sample(vec2(turned * 3 + 0.013 * sin(time * 0.11), 0.31 + time * 0.002), 0).r * 0.6 + cloth.sample(vec2(turned * 8 - 0.02 * sin(time * 0.07), 0.77), 0).r * 0.4
   const seen = sum / 40
   const shaft = seen * (0.35 + 1.3 * seen) * mix(1, smoothstep(0.3, 0.75, gaps) * 1.9, smoothstep(m.z * 0.6, m.z * 1.8, off))
-  const e = eyeAt()
   let glow = vec3(0, 0, 0)
   for (let n = 0; n < 6; n++) {
     const l = lamp(n)
@@ -1501,14 +1595,13 @@ const rays = buffer({ scale: 0.15 }, p => {
     const r = length(vec2(here.x - l.x - e.x * (0.4 + deep) - 0.5 * sin(swingOf(n)), here.y - l.y - e.y * (0.4 + deep))) / l.z
     glow = vec3(glow + fire() * (exp(-r * 0.92) * (0.3 + 0.7 * smoothstep(0.5, 1.5, r)) * (0.08 + 0.12 * deep) * flame()))
   }
-  const rest = 1 - 0.85 * calm.sample(p.uv).y
   for (let n = 0; n < 9; n++) {
-    const g = game.at(vec2(n, 2))
-    const s = game.at(vec2(n, 3))
-    const k = game.at(vec2(n, 5))
-    const r = length(vec2(here.x - g.x, here.y - g.y)) / k.z
-    const lit = (s.y < 0.5 || s.y > 2.5 ? 0 : s.y < 1.5 ? 1 : exp(-s.z * 4)) * smoothstep(0, 0.25, g.y) * (k.x > 5.5 ? 0.4 : 1)
-    glow = vec3(glow + tintOf(k.x) * (0.2 * exp(-r * r * 1.4) * lit * rest))
+    const g = cellOf(n, 2)
+    const s = cellOf(n, 3)
+    const k = cellOf(n, 5)
+    const r = length(vec2(here.x - g.x, here.y - g.y)) / max(k.z, 0.01)
+    const lit = (s.y < 0.5 || s.y > 2.5 ? 0 : s.y < 1.5 ? 1 : exp(-max(s.z, 0) * 4)) * smoothstep(0, 0.25, g.y) * (k.x > 5.5 ? 0.4 : 1)
+    glow = vec3(glow + tintOf(k.x) * (0.12 * exp(-r * r * 1.4) * lit))
   }
   // Above the moon the shafts are soft: a hard shadow there would look like a stain.
   const flatness = to.y / max(off, 0.001)
@@ -1526,8 +1619,8 @@ const mistAt = (x: number, y: number, d: number, beam: number, e: number, dark: 
 }
 
 // The thick canes close to us, over what is behind them.
-const before = (c: vec4, x: number, y: number, d: number, e: number, dark: vec3, moonlight: vec3, flames: number): vec4 => {
-  const t = close.sample(vec2((x - e * 1.9 + wind(x, y, 0.004)) / ratio() / 1.08 + 0.5, y), 0)
+const before = (c: vec4, x: number, y: number, d: number, e: number, blown: number, dark: vec3, moonlight: vec3, flames: number): vec4 => {
+  const t = close.sample(vec2((x - e * 1.9 + blown * 0.004) * (1 / ratio()) * 0.925926 + 0.5, y), 0)
   const leaves = jade()
   // Stones low down and the hair of the pampas grass (it has no tone of its own) shine like silver.
   const silver = smoothstep(0.12, 0.26, y) * smoothstep(0, 0.12, t.b)
@@ -1535,44 +1628,114 @@ const before = (c: vec4, x: number, y: number, d: number, e: number, dark: vec3,
   return vec4(c.rgb * (1 - t.a) + light, 1 - (1 - c.a) * (1 - t.a))
 }
 
-// The mist with its shafts of light, and the canes close to us.
-const mist = shapes({ count: 4, instances: 1, cover: 0.77, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : SHORE * 2 - 1), a: vec4(haze(), flame()), b: vec4(pale(), 0) }
-}, s => {
-  const x = (s.uv.x - 0.5) * ratio()
-  const d = toMoon(x, s.uv.y)
-  const dark = night()
-  const e = eyeAt().x
-  const light = rays.sample(s.uv)
-  const c = mistAt(x, s.uv.y, d, light.x, e, dark, s.a.rgb, s.b.rgb)
-  return before(vec4(c.rgb + light.yzw * light.yzw, c.a), x, s.uv.y, d, e, dark, s.b.rgb, s.a.w)
-})
+// Which lantern hangs at a place or, for its cord, above or below it. They are apart: only the first hangs high.
+const nearest = (at: vec2, cord: boolean): number => {
+  if (cord ? at.x > 0.2665 && at.x < 0.3375 : at.y > 0.487 && at.x < 0.45) {
+    return 0
+  }
+  return at.x < 0.309 ? 1 : at.x < 0.475 ? 2 : at.x < 0.71 ? 3 : at.x < 0.9 ? 4 : 5
+}
 
-// Still water: the picture upside down, pressed flat, broken by slow ripples.
-const pond = shapes({ count: 4, instances: 1, cover: 0.27, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? SHORE * 2 - 1 : -1), a: vec4(haze(), flame()), b: vec4(pale(), 0) }
-}, s => {
-  const x = (s.uv.x - 0.5) * ratio()
-  const d = toMoon(x, SHORE)
+// The light and the cover of a lantern: q runs from -1 to 1 over its picture. Those far away are fainter.
+const glowing = (q: vec2, n: number, tall: number, lod: number, dark: vec3, moonlight: vec3, flames: number): vec4 => {
+  const t = vec4(small.sample(vec2(0.25 + clamp(q.x, -1, 1) * 0.175, 0.5 + clamp(q.y, -1, 1) * 0.5), lod) * (step(abs(q.x), 1) * step(abs(q.y), 1)))
+  const heat = min(t.r / max(t.a, 0.01), 1.5)
+  const core = heat * heat * heat
+  const beat = (0.94 + 0.06 * sin(time * 1.7 + n * 2.1)) * flames
+  const lit = vec3((fire() * vec3(1, 0.62, 0.34) * (0.55 * heat) + fire() * (0.75 * heat * heat) + vec3(1, 0.72, 0.34) * (0.75 * core * core)) * (t.a * beat))
+  const dim = 1 - 0.4 * clamp(1.05 - tall / 0.066, 0, 0.8)
+  return vec4(lit * dim + dark * t.g * 0.8 + moonlight * (t.b * 0.07) + fire() * (t.g * 0.02), t.a * dim)
+}
+
+// The sky, the moon, three depths of canes, the lanterns, the mist and the canes close to us.
+const grove = (uv: vec2, eye: vec2, veil: vec3, moonlight: vec3, flames: number): vec4 => {
+  const x = (uv.x - 0.5) * ratio()
+  const y = uv.y
+  const e = eye.x
+  const m = moon()
+  const d = toMoon(x, y)
+  const glow = glowAt(d, y)
   const dark = night()
-  const e = eyeAt().x
-  const light = rays.sample(s.uv)
-  const air = mistAt(x, SHORE, d, light.x, e, dark, s.a.rgb, s.b.rgb)
-  const down = max(SHORE - s.uv.y, 0)
+  const air = vec3(dark + veil * glow)
+  const leaves = jade()
+  const disc = smoothstep(m.z + 0.0012, m.z - 0.0012, d)
+  let c = vec3(air + moonlight * (haloAt(d) * (1 - disc)))
+  c = vec3(mix(c, vec3(moonlight * moonlight * moonAt(x, y) + air * 0.25), disc))
+  const blown = wind(x, y)
+  const flat = 1 / ratio()
+  const f = far.sample(vec2((x - e * 0.25 + blown * 0.0013) * flat * 0.961538 + 0.5, y))
+  c = vec3(mix(c, vec3(air * 0.2), f.x * (1 - 0.75 * disc)) + moonlight * (f.y * 0.05 * glow))
+  const nearer = far.sample(vec2((x - e * 0.55 + blown * 0.0021) * flat * 0.961538 + 0.5, y))
+  c = vec3(mix(c, vec3(air * 0.12), nearer.z * (1 - 0.6 * disc)) + moonlight * (nearer.w * 0.08 * glow))
+  const t = middle.sample(vec2((x - e + blown * 0.0032) * flat * 0.952381 + 0.5, y))
+  c = vec3(c * (1 - t.a) + (moonlight * leaves * (t.r * t.r * 4.5) + leaves * (0.22 * t.b)) * (1 - 0.93 * against(d)) + fire() * (t.g * t.g * 0.7 * flames) + air * (0.1 * t.b))
+  // A lantern swings about a point high above it; so does its cord.
+  if (y > 0.3) {
+    const n = nearest(uv, false)
+    const l = lamp(n)
+    const near = 0.4 + l.z / 0.066
+    if (abs(x - l.x) < l.z * 1.064 + 0.055 && abs(y - l.y) < l.z * 1.52 + 0.02) {
+      const swing = swingOf(n)
+      const px = x - l.x - eye.x * near
+      const py = y - l.y - eye.y * near - 0.5
+      const q = vec2((px + py * swing) / (l.z * 1.064), (py - px * swing + 0.5) / (l.z * 1.52))
+      const lit = glowing(q, n, l.z, 0, dark, moonlight, flames)
+      c = vec3(c * (1 - lit.a) + lit.rgb)
+    }
+  }
+  if (y > 0.38) {
+    const n = nearest(uv, true)
+    const l = lamp(n)
+    const near = 0.4 + l.z / 0.066
+    if (abs(x - l.x) < 0.05 && y > l.y + l.z * 1.2) {
+      const px = x - l.x - eye.x * near
+      const py = y - l.y - eye.y * near - 0.5
+      const cord = smoothstep(1, 0.4, abs(px + py * swingOf(n)) / 0.0011) * step(l.z * 1.4 - 0.5, py) * (1 - 0.8 * clamp(1.05 - l.z / 0.066, 0, 0.8))
+      c = vec3(mix(c, vec3(dark * 0.5), cord))
+    }
+  }
+  const light = rays.sample(uv)
+  const mist = mistAt(x, y, d, light.x, e, dark, veil, moonlight)
+  return before(vec4(c * (1 - mist.a) + mist.rgb + light.yzw * light.yzw, 1), x, y, d, e, blown, dark, moonlight, flames)
+}
+
+// The ripples of the pond at a depth below its bank: how far they push what it mirrors, and two of their waves.
+const ripples = (x: number, down: number): vec4 => {
   const wx = x * (3 - 9 * down)
   const wy = sq(0.3 - down) * 20
   const wave = cloth.sample(vec2(wx * 0.6 + time * 0.006, wy + time * 0.012)).rg
   const chop = cloth.sample(vec2(wx * 1.7 - time * 0.008, wy * 2.7 - time * 0.02)).rg
   const fine = cloth.sample(vec2(wx * 0.45 + time * 0.005, wy * 2.6 - time * 0.016)).b
-  const sx = (wave.r - 0.5) * 0.7 + (chop.r - 0.5) * 0.5
-  const sy = (wave.g - 0.5) * 0.7 + (chop.g - 0.5) * 0.5 + (fine - 0.5) * 2.2
+  return vec4((wave.r - 0.5) * 0.7 + (chop.r - 0.5) * 0.5, (wave.g - 0.5) * 0.7 + (chop.g - 0.5) * 0.5 + (fine - 0.5) * 2.2, wave.r, chop.g * 0.55 + wave.g * 0.45)
+}
+
+// Still water: the picture upside down, pressed flat, broken by slow ripples.
+const pond = (uv: vec2, eye: vec2, veil: vec3, moonlight: vec3, flames: number): vec4 => {
+  const x = (uv.x - 0.5) * ratio()
+  const d = toMoon(x, SHORE)
+  const dark = night()
+  const light = rays.sample(uv)
+  const air = mistAt(x, SHORE, d, light.x, eye.x, dark, veil, moonlight)
+  const down = max(SHORE - uv.y, 0)
+  const push = ripples(x, down)
   const loose = 0.15 + down * 3.2
-  const ux = clamp(s.uv.x + sx * 0.012 * loose, 0.002, 0.998)
-  const uy = SHORE + 0.006 + down * 2.35 + sy * 0.045 * loose
-  const m0 = still.sample(vec2(ux, uy)).rgb
-  const m1 = still.sample(vec2(ux + 0.002, uy + 0.02 * loose)).rgb
-  const m2 = still.sample(vec2(ux - 0.002, uy - 0.02 * loose)).rgb
-  const mirror = vec3((m0 * m0 * 2 + m1 * m1 + m2 * m2) * 0.325)
+  const ux = clamp(uv.x + push.x * 0.012 * loose, 0.002, 0.998)
+  const uy = SHORE + 0.006 + down * 2.35 + push.y * 0.045 * loose
+  const m0 = hush.sample(vec2(ux, uy)).rgb
+  const m1 = hush.sample(vec2(ux + 0.002, uy + 0.02 * loose)).rgb
+  const m2 = hush.sample(vec2(ux - 0.002, uy - 0.02 * loose)).rgb
+  const seen = vec3((m0 * m0 * 2 + m1 * m1 + m2 * m2) * 0.25)
+  let mirror = vec3(dark * 0.6 + veil * (seen.x * 1.6) + moonlight * (seen.y * 1.6) + fire() * (seen.z * flames))
+  // The lanterns, upside down.
+  if (uv.y < 0.24) {
+    const n = nearest(vec2(uv.x, SHORE + 0.006 + down * 2.35), false)
+    const l = lamp(n)
+    const near = 0.4 + l.z / 0.066
+    if (abs(x - l.x) < l.z * 1.064 + 0.06 && abs(SHORE + 0.006 + down * 2.35 - l.y) < l.z * 1.52 + 0.04) {
+      const q = vec2(((ux - 0.5) * ratio() - l.x - eye.x * near - 0.5 * swingOf(n)) / (l.z * 1.064), (uy - l.y - eye.y * near) / (l.z * 1.52))
+      mirror = vec3(mirror + glowing(q, n, l.z, 2, dark, moonlight, flames).rgb)
+    }
+  }
   // Close to the bank the pond melts into the mist that lies on it.
   const over = exp(-down * 30)
   const water = vec3(dark * 0.5 + (mirror * (1 - air.a * exp(-down * 9)) + air.rgb * exp(-down * 7)) * (0.3 + 0.55 * exp(-down * 9)))
@@ -1580,22 +1743,100 @@ const pond = shapes({ count: 4, instances: 1, cover: 0.27, draw: 'strip', into: 
   const glow = light.yzw
   const below = rays.sample(vec2(ux, uy)).yzw
   // The moon lays a path of short gleams over the water.
-  const path = exp(-sq((x - moon().x) / (0.09 + 0.7 * down))) * smoothstep(0.42, 0.72, chop.g * 0.55 + wave.g * 0.45) * smoothstep(0, 0.05, down) * exp(-down * 12)
-  const c = vec3(mix(water, vec3(air.rgb + mirror * (1 - air.a)), over) + s.a.rgb * (0.1 * exp(-down * 7) * wave.r * glowAt(d, SHORE)) + glow * glow + below * below * (1 - over) * (0.5 + 0.8 * wave.r) + s.b.rgb * (0.55 * path))
-  return before(vec4(c, 1), x, s.uv.y, 9, e, dark, s.b.rgb, s.a.w)
+  const path = exp(-sq((x - moon().x) / (0.09 + 0.7 * down))) * smoothstep(0.42, 0.72, push.w) * smoothstep(0, 0.05, down) * exp(-down * 12)
+  const c = vec3(mix(water, vec3(air.rgb + mirror * (1 - air.a)), over) + veil * (0.1 * exp(-down * 7) * push.z * glowAt(d, SHORE)) + glow * glow + below * below * (1 - over) * (0.5 + 0.8 * push.z) + moonlight * (0.55 * path))
+  return before(vec4(c, 1), x, uv.y, 9, eye.x, wind(x, uv.y), dark, moonlight, flames)
+}
+
+// What is soft and lies over all that flies, small. The smoke of dark stones that were cut: black and boiling, with embers inside while
+// it is young, and around it a dull blow, torn shreds of a dark wave. Before it, in three corners, dark leaves out of focus.
+const fume = buffer({ scale: 0.2, float: 16 }, p => {
+  const here = vec2((p.uv.x - 0.5) * ratio(), p.uv.y)
+  let c = vec4(0, 0, 0, 0)
+  for (let b = 0; b < 2; b++) {
+    const own = cellOf(9 + b * 7, 0)
+    const dense = clamp(own.x, 0, 1)
+    const hot = clamp(own.y, 0, 1)
+    if (dense > 0) {
+      for (let n = 0; n < 5; n++) {
+        const puff = cellOf(3 + b * 7 + n, 0)
+        const q = vec2((here - puff.xy) / max(puff.z, 0.01))
+        const r = length(q)
+        if (r < 1) {
+          const u = cos(puff.w)
+          const v = sin(puff.w)
+          const lump = soot.sample(vec2(q.x * u - q.y * v + own.z * 3 + n * 3, q.x * v + q.y * u) * 0.2125).x
+          const thick = smoothstep(0.3, 0.75, lump + 0.42 - r * 0.8) * smoothstep(1, 0.6, r) * dense
+          c = onto(c, vec4((night() * 0.6 + haze() * (0.22 * lump * lump) + vec3(1, 0.11, 0.02) * (hot * sq(max(1 - lump - r * 0.6, 0)))) * thick, thick))
+        }
+      }
+    }
+    const wave = cellOf(8 + b * 7, 0)
+    const q = vec2((here - wave.xy) / max(wave.z, 0.01))
+    const r = length(q)
+    const strong = clamp(wave.w, 0, 1)
+    if (r < 1 && strong > 0) {
+      const shreds = exp(-sq((r + (soot.sample(vec2(q * 0.2167)).y - 0.5) * 0.45 - 0.72) * 8)) * smoothstep(0.3, 0.75, soot.sample(vec2(q * 0.2105 + 0.4)).z) * strong
+      c = onto(c, vec4(vec3(1, 0.12, 0.03) * (shreds * 0.03), shreds * 0.3 * smoothstep(1, 0.85, r)))
+    }
+  }
+  const side = 0.5 * ratio() - abs(here.x)
+  if (side < 0.35 && (here.y < 0.38 || (here.y > 0.62 && here.x > 0))) {
+    // Three twigs of nine leaves: where they start from the side of the window, size, turn. They follow the eye.
+    const n = here.x < 0 ? 0 : here.y < 0.5 ? 1 : 2
+    const all = [vec4(0.03, 0.06, 0.24, 0.85), vec4(0.07, 0, 0.25, 0.95), vec4(0.06, 1.0, 0.24, -0.9)]
+    const me = all[floor(n)]!
+    const lit = vec3(night() * 0.4 + haze() * (0.05 * glowAt(toMoon(here.x, here.y), here.y)))
+    const own = me.w + 0.04 * sin(time * (0.5 + n * 0.09) + n * 2)
+    for (let k = 0; k < 9; k++) {
+      const sway = 0.02 * sin(time * 1.3 + k)
+      const t = (floor(k / 3) + 0.6) / 3
+      const id = 2 + n * 9 + k
+      const turned = own + sway + (mod(k, 3) - 1) * 0.62 + (noise(id, 51) - 0.5) * 0.3 - 0.3 * t
+      const long = me.z * (0.42 + 0.2 * noise(id, 52))
+      const x = side + me.x + (n < 0.5 ? -5 : 5) * eyeAt().x - me.z * 0.75 * t * cos(own + sway)
+      const y = here.y - me.y - 5 * eyeAt().y - me.z * 0.75 * t * sin(own + sway)
+      const u = (x * cos(turned) + y * sin(turned)) / long
+      if (u > 0 && u < 1) {
+        const wide = sqrt(u) * (1 - u) * 2.4
+        const soft = smoothstep(wide + 0.3, wide - 0.45, abs(y * cos(turned) - x * sin(turned)) / (long * 0.13)) * smoothstep(0, 0.12, u) * smoothstep(1, 0.8, u)
+        c = onto(c, vec4(lit * soft, soft * 0.94))
+      }
+    }
+  }
+  return c
 })
 
-// Nine stones; a cut one is drawn as two halves that open towards us. a.x holds the number of the half, ten apart.
-const jewels = shapes({ count: 4, instances: 18, cover: 0.21, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// Something with the smoke that hangs before it.
+const under = (c: vec4, uv: vec2): vec4 => {
+  const f = fume.sample(uv)
+  return vec4(c.rgb * (1 - f.a) + f.rgb * c.a, c.a)
+}
+
+// Everything is drawn into this: first the place, then what moves in it.
+const stage = buffer({ float: 16 }, p => {
+  return under(p.uv.y < SHORE ? pond(p.uv, eyeAt(), haze(), pale(), flame()) : grove(p.uv, eyeAt(), haze(), pale(), flame()), p.uv)
+})
+
+// How much of a cut stone is left: its halves fall away from us and melt.
+const leftOf = (state: vec4, from: number): number => {
+  return 1 - step(1.5, state.y) * smoothstep(from, 1, state.z / lasts())
+}
+
+// The reach of what is left of a stone behind a cut, from its middle.
+const reachOver = (e: vec3, kind: number, cut: vec4, mid: vec3): number => {
+  const lean = max(dot(e, cut.xyz), 0)
+  return min(spanOf(e, kind), spanOf(vec3(e - cut.xyz * lean), kind) + lean * cut.w) - dot(mid, e)
+}
+
+// Nine stones; a cut one is drawn as two halves that open towards us. a.x also carries, in steps of ten, which half it is and
+// the kind of its stone. They cover the most of a pane of its own without a message box: there they are at their largest.
+const jewels = shapes({ count: 6, instances: 18, cover: 0.142, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const which = floor(i / 2)
-  const g = game.at(vec2(which, 2))
-  const s = game.at(vec2(which, 3))
-  const k = game.at(vec2(which, 5))
-  const plane = game.at(vec2(which, 4))
-  // Drops and dark ones have long points.
-  const wide = k.x == 3 || k.x == 6 ? 1.15 : 1.1
-  const cx = (mod(v, 2) * 2 - 1) * wide
-  const cy = (floor(v / 2) * 2 - 1) * wide
+  const g = cellOf(which, 2)
+  const s = cellOf(which, 3)
+  const k = cellOf(which, 5)
+  const plane = cellOf(which, 4)
   const cut = step(1.5, s.y) * step(s.y, 2.5)
   const side = 1 - 2 * mod(i, 2)
   const age = mix(s.z, k.y, cut)
@@ -1603,7 +1844,7 @@ const jewels = shapes({ count: 4, instances: 18, cover: 0.21, draw: 'strip', int
   const u0 = axisOf(1, s.x, k.x, age)
   const f0 = vec3(r0.y * u0.z - r0.z * u0.y, r0.z * u0.x - r0.x * u0.z, r0.x * u0.y - r0.y * u0.x)
   // The halves turn about the line of the stroke.
-  const turned = cut * side * (1.5 * s.z + 0.5 * s.z * s.z)
+  const turned = cut * side * (s.z + 0.33 * s.z * s.z)
   const c = cos(s.w)
   const n = sin(s.w)
   const one = 1 - cos(turned)
@@ -1611,31 +1852,41 @@ const jewels = shapes({ count: 4, instances: 18, cover: 0.21, draw: 'strip', int
   const ux = vec3(c * n * one, 1 - one + n * n * one, c * sin(turned))
   const r = vec3(r0 * rx.x + u0 * rx.y + f0 * rx.z)
   const u = vec3(r0 * ux.x + u0 * ux.y + f0 * ux.z)
-  const off = cut * side * (k.z * (0.32 + 0.5 * plane.w * side) + 0.004 + 0.2 * s.z)
-  const mid = vec2(g.x - n * off + c * cut * side * 0.03 * s.z, g.y + c * off + n * cut * side * 0.03 * s.z)
-  const on = s.y > 0.5 && s.y < 2.5 && (cut > 0.5 ? s.z < lasts() : side > 0) && mid.y > -0.13
-  // At the end they fall away from us and get smaller.
-  const big = k.z * (1 - 0.6 * cut * smoothstep(0.65, 1, s.z / lasts()))
-  return { at: place(mid.x + cx * big, mid.y + cy * big), a: vec4(cx + 10 * (i + 18 * k.x), cy, r.x, r.y), b: vec4(r.z, u), hide: !on }
+  const mid = vec2(g.xy + partOf(s, k.z, plane.w, side) * cut)
+  const big = k.z * (0.4 + 0.6 * leftOf(s, 0.65))
+  const on = s.y > 0.5 && s.y < 2.5 && (cut > 0.5 ? leftOf(s, 0.8) > 0.01 : side > 0) && mid.y > -0.13
+  // As tight as the stone is: six corners around a whole one, along its axis, four around a half, along the stroke.
+  const six = [0, 1, 5, 2, 4, 3]
+  const four = [0, 0, 0, 1, 3, 2]
+  const open = cut > 0.5 ? TAU / 4 : TAU / 6
+  const from = cut > 0.5 ? s.w + four[floor(v)]! * open : atan(u.y, r.y) + six[floor(v)]! * open
+  const wall = vec4(cut > 0.5 ? vec4(plane * -side) : vec4(0, 0, 0, 9))
+  const heart = vec3(plane.xyz * (cut * side * (0.32 + 0.5 * plane.w * side)))
+  const rim = 0.01 + 1 / (big * size.y)
+  const a = reachOver(vec3(r * cos(from) + u * sin(from)), k.x, wall, heart) + rim
+  const b = reachOver(vec3(r * cos(from + open) + u * sin(from + open)), k.x, wall, heart) + rim
+  const q = vec2(vec2(a * sin(from + open) - b * sin(from), b * cos(from) - a * cos(from + open)) / sin(open))
+  return { at: spotAt(mid.x + q.x * big, mid.y + q.y * big), a: vec4(q.x + 10 * (i + 18 * k.x), q.y, r.x, r.y), b: vec4(r.z, u), hide: !on || (cut > 0.5 && v < 1.5) }
 }, s => {
   const code = floor(s.a.x / 10 + 0.5)
   const kind = floor(code / 18 + 0.001)
   const i = code - kind * 18
   const which = floor(i / 2)
-  const state = game.at(vec2(which, 3))
-  const plane = game.at(vec2(which, 4))
-  const k = game.at(vec2(which, 5))
+  const state = cellOf(which, 3)
+  const plane = vec4(clamp(game.at(vec2(which, 4)), -1, 1))
+  const big = clamp(cellOf(which, 5).z, 0.01, 1)
   const side = 1 - 2 * mod(i, 2)
   const cut = step(1.5, state.y)
   const c = vec4(cut > 0.5 ? vec4(plane * -side) : vec4(0, 0, 0, 9))
   const mid = vec3(plane.xyz * (cut * side * (0.32 + 0.5 * plane.w * side)))
-  // Where the picture is restless there is less light and dark between the faces.
-  const busy = calm.sample(s.uv).y
-  const g = stone(vec2(s.a.x - code * 10, s.a.y), vec3(s.a.zw, s.b.x), s.b.yzw, kind, c, mid, exp(-state.z * 7), 1.1 / (k.z * res.y), (0.92 - 0.3 * hard()) * (1 - 0.75 * busy))
+  // Less light and dark between the faces of a fast one, a diamond most of all, and of a half: they change so quickly that
+  // they would flicker.
+  const keen = (0.87 - 0.28 * hard()) * (1 - (kind > 4.5 ? 0.45 : 0.25) * smoothstep(0.1, 0.5, length(vec2(cellOf(which, 2).zw)))) * (1 - 0.4 * cut * smoothstep(0, 0.25, state.z))
+  const g = stone(vec2(clamp(vec2(s.a.x - code * 10, s.a.y), -3, 3)), vec3(clamp(vec3(s.a.zw, s.b.x), -1, 1)), vec3(clamp(s.b.yzw, -1, 1)), kind, c, mid, exp(-max(state.z, 0) * 7), 1.1 / (big * res.y), keen)
   // Out of the mist, and back into it.
-  const left = 1 - cut * smoothstep(0.8, 1, state.z / lasts())
+  const left = leftOf(state, 0.8)
   const shown = smoothstep(0, 0.17, s.uv.y) * left
-  return vec4(vec4(g.rgb * (left * (0.9 + 0.25 * glowAt(toMoon((s.uv.x - 0.5) * ratio(), s.uv.y), s.uv.y))), g.a * shown) * shown)
+  return under(vec4(vec4(g.rgb * (left * (0.9 + 0.25 * glowAt(toMoon((s.uv.x - 0.5) * ratio(), s.uv.y), s.uv.y))), g.a * shown) * shown), s.uv)
 })
 
 // Where the blade was, h places ago, on a smooth curve. z is its speed.
@@ -1643,7 +1894,7 @@ const strokeAt = (h: number): vec3 => {
   const i = floor(max(h, 0))
   const f = max(h, 0) - i
   const e = 1 - f
-  return vec3((game.at(vec2(max(i - 1, 0), 1)).xyz * (e * e * e) + game.at(vec2(i, 1)).xyz * (3 * f * f * f - 6 * f * f + 4) + game.at(vec2(i + 1, 1)).xyz * (3 * e * e * e - 6 * e * e + 4) + game.at(vec2(i + 2, 1)).xyz * (f * f * f)) / 6)
+  return vec3((cellOf(max(i - 1, 0), 1).xyz * (e * e * e) + cellOf(i, 1).xyz * (3 * f * f * f - 6 * f * f + 4) + cellOf(i + 1, 1).xyz * (3 * e * e * e - 6 * e * e + 4) + cellOf(i + 2, 1).xyz * (f * f * f)) / 6)
 }
 
 // Where the smoke of a dark stone is that left it a while ago: it stays behind and rises. h is 0 at the stone, 1 at the end.
@@ -1654,13 +1905,13 @@ const trailOf = (g: vec4, h: number): vec2 => {
 
 // Which leaf falls and which twig hangs: 0 bamboo, 1 snow, 2 maple, 3 plum, 4 gold. y: how much of it is there, for the change.
 const season = (): vec2 => {
-  const n = mod(game.at(vec2(1, 0)).x + 0.5, 5)
+  const n = mod(cellOf(1, 0).x + 0.5, 5)
   return vec2(floor(n), smoothstep(0, 0.3, 0.5 - abs(fract(n) - 0.5)))
 }
 
-// 0-27 fireflies. 28-147 what falls. 148-227 the blade and its glow. 228-273 its sparks. From 274, 26 for each stone:
-// 5 of smoke, 12 splinters, 8 motes, a dull wave.
-const lights = shapes({ count: 4, instances: 508, cover: 1.49, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// 0-27 fireflies. 28-147 what falls. 148-187 the blade and its glow. 188-233 its sparks. From 234, 21 for each stone:
+// 5 of smoke, 8 splinters, 8 motes. They cover the most of an upright window while a quick hand cuts.
+const lights = shapes({ count: 4, instances: 423, cover: 0.25, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const eye = eyeAt()
@@ -1670,7 +1921,7 @@ const lights = shapes({ count: 4, instances: 508, cover: 1.49, draw: 'strip', in
     const y = 0.17 + 0.48 * sq(noise(i, 13)) + 0.035 * sin(time * (0.31 + 0.2 * noise(i, 14)) + i * 3.7) + eye.y
     const lit = smoothstep(-0.35, 0.9, sin(time * (0.5 + 0.5 * noise(i, 15)) + i * 1.7)) * (0.35 + 0.65 * deep)
     const r = 0.006 + 0.011 * deep
-    return { at: place(x + cx * r, y + cy * r), a: vec4(cx, cy, 0, lit), b: vec4(1, 0.78, 0.26, 0.6), hide: lit < 0.01 }
+    return { at: spotAt(x + cx * r, y + cy * r), a: vec4(cx, cy, 0, lit), b: vec4(1, 0.78, 0.26, 0.6), hide: lit < 0.01 }
   }
   if (i < 147.5) {
     // Leaves that turn as they fall. More of them when it snows.
@@ -1688,112 +1939,99 @@ const lights = shapes({ count: 4, instances: 508, cover: 1.49, draw: 'strip', in
     const big = (w.x < 0.5 || w.x > 3.5 ? 0.021 : snow > 0.5 ? 0.0085 : w.x > 2.5 ? 0.0105 : 0.017) * (0.45 + 0.9 * deep)
     const wide = cx * big
     const high = cy * big * mix(0.18 + 0.82 * abs(flip), 1, snow)
-    const ink = vec3(mix(game.at(vec2(5, 6)).rgb, game.at(vec2(6, 6)).rgb, noise(i, 28)))
+    const ink = vec3(mix(dye(5), dye(6), noise(i, 28)))
     const lit = 0.25 + 1.5 * glowAt(toMoon(x, y), y)
     const shade = lit * mix(0.45 + 0.55 * flip * flip, 0.8, snow) * (0.35 + 0.65 * deep)
-    return { at: place(x + wide * cos(turned) - high * sin(turned), y + wide * sin(turned) + high * cos(turned)), a: vec4(cx, cy, 1, w.y * (0.45 + 0.55 * deep)), b: vec4(ink * shade, w.x), hide: snow < 0.5 && i > 58 }
+    return { at: spotAt(x + wide * cos(turned) - high * sin(turned), y + wide * sin(turned) + high * cos(turned)), a: vec4(cx, cy, 1, w.y * (0.45 + 0.55 * deep)), b: vec4(ink * shade, w.x), hide: snow < 0.5 && i > 58 }
   }
-  if (i < 227.5) {
-    // The stroke: a ribbon along the curve, sharp in front, thin behind.
-    const soft = step(187.5, i)
-    const part = (i - 148 - soft * 40 + floor(v / 2)) / 40
-    const long = clamp(0.25 / max(game.at(vec2(2, 0)).z, 0.006), 5, 21)
+  if (i < 187.5) {
+    // The stroke: a ribbon along the curve, sharp in front, thin behind, with a veil of light as wide as it can be seen.
+    const part = (i - 148 + floor(v / 2)) / 40
+    const long = clamp(0.25 / max(cellOf(2, 0).z, 0.006), 5, 21)
     const here = strokeAt(part * long)
     const next = strokeAt(part * long + 0.35)
     const prior = strokeAt(part * long - 0.35)
     const go = vec2(normalize(vec2(prior.xy - next.xy + 0.000001)))
-    const power = smoothstep(0.4, 1.2, here.z) * (1 - 0.85 * calm.sample(vec2(here.x / ratio() + 0.5, here.y)).y)
-    const thin = (0.0085 + soft * 0.036) * smoothstep(0, 0.22, part + 0.015) * pow(1 - part, 1.2) * power
+    const power = smoothstep(0.4, 1.2, here.z)
+    // In an upright window it is thinner: there it would fill too much.
+    const thin = min(ratio(), 1) * smoothstep(0, 0.22, part + 0.015) * pow(max(1 - part, 0.0001), 1.2) * power
     // Never thinner than a point of the screen: it gets fainter instead.
-    const wide = max(thin, 1.4 / size.y)
-    return { at: place(here.x - go.y * cx * wide, here.y + go.x * cx * wide), a: vec4(cx, part, 2 + soft, power * min(thin / wide * 1.4, 1)), b: vec4(pale(), 0), hide: power < 0.01 }
+    const steel = max(0.0085 * thin, 1.4 / size.y)
+    const veil = max(0.0445 * thin, 1.4 / size.y)
+    const wide = cx * max(veil * 0.75, steel)
+    return { at: spotAt(here.x - go.y * wide, here.y + go.x * wide), a: vec4(wide / steel, part, 2, power * min(0.0119 * thin / steel, 1)), b: vec4(wide / veil, power * min(0.0623 * thin / veil, 1), 0, 0), hide: power < 0.01 }
   }
-  if (i < 273.5) {
-    const c = floor((i - 228) / 2)
-    const n = i - 228 - c * 2
-    const h = game.at(vec2(c + 1, 1))
-    const id = fract(h.w * 7.13) * 100 + n * 31
-    const age = time - h.w
+  if (i < 233.5) {
+    const c = floor((i - 188) / 2)
+    const n = i - 188 - c * 2
+    const h = cellOf(c + 1, 1)
+    const born = game.at(vec2(c + 1, 1)).w
+    const id = fract(born * 7.13) * 100 + n * 31
+    const age = clamp(time - born, 0, 9)
     const live = step(noise(id, 1), 0.7) * smoothstep(0.8, 2, h.z) * smoothstep(0.42, 0.05, age)
     const a = noise(id, 2) * TAU
     const run = (0.05 + 0.2 * noise(id, 3)) * age
     const r = 0.0042 * live + 0.001
-    return { at: place(h.x + cos(a) * run + cx * r, h.y + sin(a) * run - age * age * 0.25 + cy * r), a: vec4(cx, cy, 0, live * 1.2), b: vec4(1, 0.82, 0.5, 1), hide: live < 0.02 }
+    return { at: spotAt(h.x + cos(a) * run + cx * r, h.y + sin(a) * run - age * age * 0.25 + cy * r), a: vec4(cx, cy, 0, live * 1.2), b: vec4(1, 0.82, 0.5, 1), hide: live < 0.02 }
   }
-  const which = floor((i - 274) / 26)
-  const n = i - 274 - which * 26
-  const g = game.at(vec2(which, 2))
-  const s = game.at(vec2(which, 3))
-  const k = game.at(vec2(which, 5))
+  const which = floor((i - 234) / 21)
+  const n = i - 234 - which * 21
+  const g = cellOf(which, 2)
+  const s = cellOf(which, 3)
+  const k = cellOf(which, 5)
   const cut = step(1.5, s.y) * step(s.y, 2.5)
   const flies = step(0.5, s.y) * step(s.y, 1.5)
   const dark = step(5.5, k.x)
   const ink = tintOf(k.x)
   const id = s.x + n * 3.7
-  // Less of everything where the picture is restless.
-  const rest = 1 - 0.85 * calm.sample(vec2(g.x / ratio() + 0.5, g.y)).y
   if (n < 4.5) {
-    if (cut < 0.5) {
-      // Smoke curls up from a dark one: a ribbon of five parts along the way it came.
-      const h = (n + floor(v / 2)) / 5
-      const here = trailOf(g, h)
-      const go = vec2(trailOf(g, h + 0.05) - trailOf(g, h - 0.05))
-      const long = max(length(go), 0.001)
-      const r = 0.018 + 0.05 * h
-      const live = dark * flies * smoothstep(0.02, 0.2, g.y)
-      return { at: place(here.x - go.y / long * cx * r, here.y + go.x / long * cx * r), a: vec4(cx, h, 4, live), b: vec4(s.x, length(vec2(here - g.xy)) / k.z, 0, 0), hide: live < 0.01 }
-    }
-    // It bursts when it is cut.
-    const a = (n + 0.5) / 5 * TAU + s.x
-    const spread = (0.05 + 0.1 * noise(id, 2)) * (1 - exp(-s.z * 4))
-    const r = 0.075 + (0.08 + 0.07 * noise(id, 3)) * (1 - exp(-s.z * 2.4))
-    const live = dark * smoothstep(1.35, 0.25, s.z) * smoothstep(0, 0.08, s.z) * (0.4 + 0.5 * rest)
-    return { at: place(g.x + cos(a) * spread + cx * r, g.y + sin(a) * spread + s.z * 0.09 + cy * r), a: vec4(cx, cy, 5, live), b: vec4(a, exp(-s.z * 4), s.x + n, 0), hide: live < 0.01 }
+    // Smoke curls up from a dark one: a ribbon of five parts along the way it came, as far as it can be seen. As the stones, it is
+    // smaller in a narrow window.
+    const h = (n + floor(v / 2)) * 0.172
+    const here = trailOf(g, h)
+    const go = vec2(trailOf(g, h + 0.05) - trailOf(g, h - 0.05))
+    const long = max(length(go), 0.001)
+    // Its threads part on the way, so it starts narrow.
+    const wide = cx * (0.35 + 0.7 * h)
+    const r = (0.018 + 0.05 * h) * roomy() / long
+    const live = dark * flies * smoothstep(0.02, 0.2, g.y)
+    return { at: spotAt(here.x - go.y * wide * r, here.y + go.x * wide * r), a: vec4(wide, h, 3, live), b: vec4(s.x, length(vec2(here - g.xy)) / max(k.z, 0.01), 0, 0), hide: live < 0.01 }
   }
-  if (n < 24.5) {
-    // Splinters of the same stone, then motes of light.
-    const mote = step(16.5, n)
-    const a = s.w + (noise(id, 1) < 0.5 ? 1.5708 : -1.5708) + (noise(id, 2) - 0.5) * 2.2
-    const run = (0.06 + 0.24 * noise(id, 3)) * (1 - exp(-s.z * 2.8)) * (1 - 0.35 * mote)
-    const off = (noise(id, 6) - 0.5) * k.z * 1.7
-    const x = g.x + cos(s.w) * off + cos(a) * run
-    const y = g.y + sin(s.w) * off + sin(a) * run - s.z * s.z * 0.2 * (1 - 0.8 * mote)
-    const spin = a + s.z * (noise(id, 4) - 0.5) * 9
-    const flip = cos(s.z * (3 + 5 * noise(id, 5)) + id)
-    const live = cut * smoothstep(0.5 + 0.5 * noise(id, 7), 0.1, s.z / lasts()) * rest
-    const r = mix(0.005 + 0.014 * pow(noise(id, 8), 3), 0.0035 + 0.003 * noise(id, 8), mote)
-    const wx = cx * r * mix(0.8, 1, mote)
-    const wy = cy * r * mix(0.25 + 0.75 * abs(flip), 1, mote)
-    return { at: place(x + wx * cos(spin) - wy * sin(spin), y + wx * sin(spin) + wy * cos(spin)), a: vec4(cx, cy, mix(6, 0, mote), live * mix(1, 0.7 * (1 - dark), mote)), b: vec4(ink * (0.35 + 0.8 * flip * flip) + mote * 0.35, mix(flip, 1, mote)), hide: live < 0.01 }
-  }
-  const live = cut * dark * smoothstep(0.8, 0, s.z) * rest
-  const r = 0.05 + 0.3 * (1 - exp(-s.z * 3.4))
-  return { at: place(g.x + cx * r, g.y + cy * r), a: vec4(cx, cy, 7, live), b: vec4(ink, 0), hide: live < 0.01 }
+  // Splinters of the same stone, then motes of light.
+  const mote = step(12.5, n)
+  const a = s.w + (noise(id, 1) < 0.5 ? 1.5708 : -1.5708) + (noise(id, 2) - 0.5) * 2.2
+  const run = (0.06 + 0.24 * noise(id, 3)) * (1 - exp(-s.z * 2.8)) * (1 - 0.35 * mote)
+  const off = (noise(id, 6) - 0.5) * k.z * 1.7
+  const x = g.x + cos(s.w) * off + cos(a) * run
+  const y = g.y + sin(s.w) * off + sin(a) * run - s.z * s.z * 0.2 * (1 - 0.8 * mote)
+  const spin = a + s.z * (noise(id, 4) - 0.5) * 9
+  const flip = cos(s.z * (1.5 + 2.5 * noise(id, 5)) + id)
+  const live = 0.75 * cut * smoothstep(0.33 + 0.33 * noise(id, 7), 0.07, s.z / lasts())
+  const r = mix(0.005 + 0.014 * pow(noise(id, 8), 3), 0.0035 + 0.003 * noise(id, 8), mote)
+  const wx = cx * r * mix(0.8, 1, mote)
+  const wy = cy * r * mix(0.25 + 0.75 * abs(flip), 1, mote)
+  return { at: spotAt(x + wx * cos(spin) - wy * sin(spin), y + wx * sin(spin) + wy * cos(spin)), a: vec4(cx, cy, mix(4, 0, mote), live * mix(1, 0.7 * (1 - dark), mote)), b: vec4(ink * (0.35 + 0.8 * flip * flip) + mote * 0.35, mix(flip, 1, mote)), hide: live < 0.01 }
 }, s => {
   const kind = s.a.z
   const r = length(s.a.xy)
   if (kind < 0.5) {
     // A point of light.
-    return vec4(s.b.rgb * ((exp(-r * r * 26) * 1.6 + exp(-r * 4.5) * 0.35 * s.b.w) * smoothstep(1, 0.55, r) * s.a.w), 0)
+    return under(vec4(s.b.rgb * ((exp(-r * r * 26) * 1.6 + exp(-r * 4.5) * 0.35 * s.b.w) * smoothstep(1, 0.55, r) * s.a.w), 0), s.uv)
   }
   if (kind < 1.5) {
     const n = s.b.w < 0.5 || s.b.w > 3.5 ? 0 : s.b.w < 1.5 ? 3 : s.b.w < 2.5 ? 1 : 2
     const t = small.sample(vec2((n + 4.5 + s.a.x * 0.48) / 8, 0.875 + s.a.y * 0.12))
-    return vec4(vec4(vec3(s.b.rgb * (t.r * 1.1 + t.g * 0.35)), t.a) * s.a.w)
+    return under(vec4(vec4(vec3(s.b.rgb * (t.r * 1.1 + t.g * 0.35)), t.a) * s.a.w), s.uv)
   }
   if (kind < 2.5) {
-    // Steel light: white inside, pale gold at its edges.
+    // Steel light: white inside, pale gold at its edges. Around it a veil of fine threads of light.
     const u = abs(s.a.x)
+    const x = s.b.x
     const tail = (1 - s.a.y) * (1 - s.a.y)
-    return vec4((vec3(1, 0.6, 0.2) * (smoothstep(1, 0.6, u) * 0.8) + s.b.rgb * (smoothstep(0.75, 0.2, u) * (0.6 + 0.9 * tail))) * (tail * s.a.w), 0)
+    const threads = 0.55 + 0.45 * sin(x * 21) * sin(x * 13 + 1)
+    return under(vec4((vec3(1, 0.6, 0.2) * (smoothstep(1, 0.6, u) * 0.8) + pale() * (smoothstep(0.75, 0.2, u) * (0.6 + 0.9 * tail))) * (tail * s.a.w) + vec3(1, 0.72, 0.42) * (exp(-x * x * 5) * (1 - x * x) * threads * tail * s.b.y * 0.07), 0), s.uv)
   }
   if (kind < 3.5) {
-    // Around it a veil of fine threads of light.
-    const tail = 1 - s.a.y
-    const threads = 0.55 + 0.45 * sin(s.a.x * 21) * sin(s.a.x * 13 + 1)
-    return vec4(vec3(1, 0.72, 0.42) * (exp(-s.a.x * s.a.x * 5) * (1 - s.a.x * s.a.x) * threads * tail * tail * s.a.w * 0.07), 0)
-  }
-  if (kind < 4.5) {
     // Threads of smoke that wind around each other, red where they leave the stone.
     const h = s.a.y
     const t = time * 1.7 + s.b.x
@@ -1802,76 +2040,41 @@ const lights = shapes({ count: 4, instances: 508, cover: 1.49, draw: 'strip', in
     const thick = (exp(-one * one * (70 - 58 * h)) + 0.7 * exp(-two * two * (60 - 48 * h)) + 0.25 * exp(-s.a.x * s.a.x * 5)) * smoothstep(0.75, 1.3, s.b.y) * (1 - h) * (1 - h) * (1 - s.a.x * s.a.x) * s.a.w
     return vec4(vec3(haze() * 0.3 + vec3(0.5, 0.045, 0.015) * exp(-h * 3.4)) * thick, thick * 0.55)
   }
-  if (kind < 5.5) {
-    // The burst: black smoke that boils, with embers inside while it is young.
-    const c = cos(s.b.x + time * 0.4)
-    const n = sin(s.b.x + time * 0.4)
-    const px = s.a.x * c - s.a.y * n + s.b.z * 3 + 40
-    const py = s.a.x * n + s.a.y * c + 40
-    const lump = tile(px * 1.7, py * 1.7, 999, 999) * 0.5 + tile(px * 4.1, py * 4.1, 999, 999) * 0.3 + tile(px * 9, py * 9, 999, 999) * 0.2
-    const thick = smoothstep(0.3, 0.75, lump + 0.42 - r * 0.8) * smoothstep(1, 0.6, r) * s.a.w
-    return vec4((night() * 0.6 + haze() * (0.22 * lump * lump) + vec3(1, 0.11, 0.02) * (s.b.y * sq(max(1 - lump - r * 0.6, 0)))) * thick, thick)
-  }
-  if (kind < 6.5) {
-    // A splinter: a long, crooked triangle of two faces with a bright ridge. It flashes when it turns to the moon.
-    const side = s.a.x - 0.28 * (0.2 - s.a.y)
-    const wide = 0.62 * (1 - s.a.y) * 0.5
-    const edge = min(wide - abs(side), (s.a.y + 0.9) * 0.6)
-    const cover = smoothstep(0, 0.12, edge)
-    const face = mix(0.35, 1.1, smoothstep(-0.06, 0.06, side + 0.12))
-    const ridge = smoothstep(0.1, 0, abs(side + 0.12)) + smoothstep(0.16, 0.04, edge) * 0.5
-    return vec4(vec3(s.b.rgb * (face * 0.6 + ridge * 0.5) + pale() * (pow(abs(s.b.w), 12) * 0.5 * face)) * (cover * s.a.w), cover * s.a.w * 0.6)
-  }
-  // A dull blow: torn shreds of a dark wave in the air.
-  const torn = tile(s.a.x * 2.6 + 20, s.a.y * 2.6 + 20, 999, 999)
-  const wave = exp(-sq((r + (torn - 0.5) * 0.45 - 0.72) * 8)) * smoothstep(0.3, 0.75, tile(s.a.x * 4 + 60, s.a.y * 4 + 20, 999, 999))
-  return vec4(vec3(1, 0.12, 0.03) * (wave * s.a.w * 0.03), wave * s.a.w * 0.3 * smoothstep(1, 0.85, r))
+  // A splinter: a long, crooked triangle of two faces with a bright ridge. It flashes when it turns to the moon.
+  const side = s.a.x - 0.28 * (0.2 - s.a.y)
+  const wide = 0.62 * (1 - s.a.y) * 0.5
+  const edge = min(wide - abs(side), (s.a.y + 0.9) * 0.6)
+  const cover = smoothstep(0, 0.12, edge)
+  const face = mix(0.35, 1.1, smoothstep(-0.06, 0.06, side + 0.12))
+  const ridge = smoothstep(0.1, 0, abs(side + 0.12)) + smoothstep(0.16, 0.04, edge) * 0.5
+  return vec4(vec3(s.b.rgb * (face * 0.6 + ridge * 0.5) + pale() * (pow(max(abs(s.b.w), 0.0001), 12) * 0.5 * face)) * (cover * s.a.w), cover * s.a.w * 0.6)
 })
 
-// Branches of the season in the upper corners, and before all of it dark leaves out of focus. They follow the eye.
-const front = shapes({ count: 4, instances: 30, cover: 0.59, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const cx = mod(v, 2) * 2 - 1
-  const cy = floor(v / 2) * 2 - 1
+// Branches of the season in the upper corners: from the left two pieces, the second one slanted, and one from the right. Where the window
+// is narrow the last one has room for both sides.
+const front = shapes({ count: 4, instances: 3, cover: 0.285, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const w = season()
-  if (i < 1.5) {
-    const wide = (i < 0.5 ? 0.72 : 0.86) / ratio()
-    return { at: vec2((i < 0.5 ? -1 : 1) * (1 - wide) + cx * wide, 0.67 + cy * 0.33), a: vec4(cx, cy, 0, step(2.5, w.x)), b: vec4(w.y, 0, 0, 0), hide: w.x < 1.5 || w.x > 3.5 }
-  }
-  // Three twigs of nine leaves: where they start from the side of the window, size, turn.
-  const eye = eyeAt()
-  const n = floor((i - 2) / 9)
-  const k = i - 2 - n * 9
-  const all = [vec4(0.03, 0.06, 0.24, 0.85), vec4(0.07, 0, 0.25, 0.95), vec4(0.06, 1.0, 0.24, -0.9)]
-  const me = all[floor(n)]!
-  const flip = n < 0.5 ? 1 : -1
-  const sway = 0.04 * sin(time * (0.5 + n * 0.09) + n * 2) + 0.02 * sin(time * 1.3 + k)
-  const t = (floor(k / 3) + 0.6) / 3
-  const turned = me.w + sway + (mod(k, 3) - 1) * 0.62 + (noise(i, 51) - 0.5) * 0.3 - 0.3 * t
-  const long = me.z * (0.42 + 0.2 * noise(i, 52))
-  const px = me.z * 0.75 * t * cos(me.w + sway) + (cx * 0.5 + 0.5) * long * cos(turned) - cy * long * 0.13 * sin(turned)
-  const py = me.z * 0.75 * t * sin(me.w + sway) + (cx * 0.5 + 0.5) * long * sin(turned) + cy * long * 0.13 * cos(turned)
-  return { at: place(-flip * (ratio() * 0.5 + me.x) + flip * px + eye.x * 5, me.y + py + eye.y * 5), a: vec4(cx, cy, 1, n), b: vec4(0, 0, 0, 0) }
+  const meet = max(ratio() - 0.78, 0)
+  const a = i > 1.5 ? meet : i * 0.2
+  const b = i > 1.5 ? ratio() : min(0.2 + i * 0.42, meet)
+  const x = mix(a, b, mod(v, 2))
+  const low = i > 1.5 ? 0.273 : i < 0.5 ? 0.125 : 0.17 + (x - 0.2) * 0.22
+  return { at: spotAt(x - 0.5 * ratio(), v > 1.5 ? 1 : 1 - low), a: vec4(step(2.5, w.x), w.y, 0, 0), hide: w.x < 1.5 || w.x > 3.5 || b <= a }
 }, s => {
   const x = (s.uv.x - 0.5) * ratio()
   const y = s.uv.y
-  if (s.a.z > 0.5) {
-    const u = s.a.x * 0.5 + 0.5
-    const wide = sqrt(u) * (1 - u) * 2.4
-    const soft = smoothstep(wide + 0.3, wide - 0.45, abs(s.a.y)) * smoothstep(0, 0.12, u) * smoothstep(1, 0.8, u)
-    return vec4(vec3(night() * 0.4 + haze() * (0.05 * glowAt(toMoon(x, y), y))) * soft, soft * 0.94)
-  }
-  const t = branch.sample(vec2(s.uv.x + wind(x, y, 0.005) / ratio(), y + 0.004 * sin(time * 0.8 + x * 3)))
-  const cover = s.a.w < 0.5 ? t.y : t.w
-  const light = (s.a.w < 0.5 ? t.x : t.z) / max(cover, 0.02)
+  const t = branch.sample(vec2(s.uv.x + wind(x, y) * 0.005 / ratio(), y + 0.004 * sin(time * 0.8 + x * 3)))
+  const cover = s.a.x < 0.5 ? t.y : t.w
+  const light = (s.a.x < 0.5 ? t.x : t.z) / max(cover, 0.02)
   const glow = 0.12 + 0.75 * glowAt(toMoon(x, y), y)
-  const one = vec3(game.at(vec2(5, 6)).rgb)
-  const two = vec3(game.at(vec2(6, 6)).rgb)
+  const one = dye(5)
+  const two = dye(6)
   const bark = vec3((night() * 1.5 + pale() * (light * light * 9)) * (glow + 0.1))
   const maples = vec3(mix(one, two, light * light) * (light * light * 1.5 * glow + 0.06))
   // Petals are pale, their hearts deep red.
   const plums = vec3(mix(vec3(one * vec3(0.55, 0.12, 0.22)), two, smoothstep(0.25, 0.75, light)) * ((0.25 + 0.95 * light * light) * (glow + 0.05)))
-  const paint = vec3(mix(bark, s.a.w < 0.5 ? maples : plums, smoothstep(0.09, 0.12, light)))
-  return vec4(paint * (cover * s.b.x), cover * s.b.x)
+  const paint = vec3(mix(bark, s.a.x < 0.5 ? maples : plums, smoothstep(0.09, 0.12, light)))
+  return under(vec4(paint * (cover * s.a.y), cover * s.a.y), s.uv)
 })
 
 // ---------------------------------------------------------------- numbers
@@ -1885,15 +2088,20 @@ const digit = (x: number, y: number, value: number, count: number): number => {
   return small.sample(vec2(0.5 + (mod(n, 5) + clamp(fract(x), 0.02, 0.98)) / 10, (floor(n / 5) + clamp((y - 0.5) / 1.4 + 0.5, 0.01, 0.99)) * 0.375), 0).x
 }
 
-// Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+// The score stands to the right of the message box: x and y in parts of the window, and the height of its digits.
+const board = (): vec3 => {
   const from = composer.z > 0.1 ? composer.z : 0.8
-  const tall = min(0.05, (1 - from) * ratio() * 0.24)
+  return vec3((from + 1) * 0.5, max((composer.y + composer.w) * 0.5, 0.075), clamp((1 - from) * ratio() * 0.24, 0.001, 0.05))
+}
+
+// Points, combo, best and level.
+const hud = shapes({ count: 4, instances: 1, cover: 0.044, draw: 'strip', into: stage, blend: 'over' }, v => {
+  const k = board()
   const hx = (mod(v, 2) * 2 - 1) * 2.5
   const hy = floor(v / 2) * 3.2 - 1.2
-  return { at: vec2(((from + 1) * 0.5 + hx * tall / ratio()) * 2 - 1, (max((composer.y + composer.w) * 0.5, 0.075) + hy * tall) * 2 - 1), a: vec4(hx, hy, 0.9 / (tall * size.y), 0) }
+  return { at: vec2((k.x + hx * k.z / ratio()) * 2 - 1, (k.y + hy * k.z) * 2 - 1), a: vec4(hx, hy, 0.9 / (k.z * size.y), 0) }
 }, s => {
-  const now = game.at(vec2(0, 0))
+  const now = cellOf(0, 0)
   const x = s.a.x
   const y = s.a.y
   const soft = s.a.z
@@ -1906,7 +2114,7 @@ const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: 
   const thin = smoothstep(0.034 + soft, 0.034 - soft, best)
   const high = smoothstep(0.034 + soft, 0.034 - soft, min(level, mark))
   const bar = smoothstep(soft, -soft, max(abs(y - 1.36) - 0.028, abs(x) - 1.42)) * (0.16 + 0.84 * step(x, now.y * 0.284 - 1.42))
-  const halo = exp(-max(big - 0.05, 0) * 15) * 0.3 * (1 + game.at(vec2(1, 0)).w) * smoothstep(-0.2, 0.05, y) * smoothstep(1.2, 0.95, y) * smoothstep(1.48, 1.3, abs(x))
+  const halo = exp(-max(big - 0.05, 0) * 15) * 0.3 * (1 + cellOf(1, 0).w) * smoothstep(-0.2, 0.05, y) * smoothstep(1.2, 0.95, y) * smoothstep(1.48, 1.3, abs(x))
   const plate = smoothstep(1.2, 0.1, length(vec2(x / 2.1, (y - 0.3) / 1.4)))
   const ink = vec3(vec3(mix(vec3(1, 1, 1), accent, 0.12)) * lit * 0.95 + accent * halo + vec3(0.5, 0.56, 0.66) * thin * 0.75 + accent * (high * 0.9 + bar * 0.8))
   const solid = clamp(lit + thin + high + bar, 0, 1)
@@ -1928,11 +2136,16 @@ const tone = (c: vec3): vec3 => {
   return vec3(clamp(c * (c * 2.51 + 0.03) / (c * (c * 2.43 + 0.59) + 0.14), 0, 1))
 }
 
-// What is bright enough to glow; w: all the light that is here.
-const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
+// All light, a quarter of its size.
+const coarse = buffer({ scale: 0.25, float: 16 }, p => {
   const o = vec2(0.25 / res)
-  const all = vec3((stage.sample(vec2(p.uv - o)).rgb + stage.sample(vec2(p.uv + o)).rgb + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).rgb + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).rgb) * 0.25)
-  return vec4(vec3(all * smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z)))), dot(all, vec3(0.32, 0.55, 0.22)))
+  return vec4((stage.sample(vec2(p.uv - o)).rgb + stage.sample(vec2(p.uv + o)).rgb + stage.sample(vec2(p.uv.x + o.x, p.uv.y - o.y)).rgb + stage.sample(vec2(p.uv.x - o.x, p.uv.y + o.y)).rgb) * 0.25, 1)
+})
+
+// What of it is bright enough to glow.
+const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
+  const all = coarse.at(p.cell).rgb
+  return vec4(all * smoothstep(0.55, 1.7, max(all.x, max(all.y, all.z))), 1)
 })
 
 // Light spreads: ever wider and fainter. Alpha: how much darker the picture gets here, at its rim and behind words.
@@ -1947,6 +2160,12 @@ const bloom = buffer({ scale: 0.25, float: 16 }, p => {
   return vec4(sum * 0.07, quiet(p.uv) * (1.12 - rim * rim * 0.9))
 })
 
+// The same as the finished picture, but coarse.
+const outline = (uv: vec2): vec3 => {
+  const soft = bloom.sample(uv)
+  return tone(vec3((coarse.sample(uv).rgb + soft.rgb) * soft.a))
+}
+
 // The finished picture, as light. Where light changes from point to point its neighbours are mixed in: no steps in slanting lines.
 const film = (uv: vec2): vec3 => {
   const o = vec2(0.5 / res)
@@ -1954,54 +2173,57 @@ const film = (uv: vec2): vec3 => {
   const a = stage.sample(vec2(uv - o)).rgb
   const b = stage.sample(vec2(uv + o)).rgb
   const lum = vec3(0.3, 0.6, 0.1)
-  const step2 = abs(dot(a - b, lum)) + abs(dot(a + b - here * 2, lum))
-  const rough = clamp(step2 / (dot(here, lum) + 0.06) * 2.5 - 0.15, 0, 1)
+  const jump = abs(dot(a - b, lum)) + abs(dot(a + b - here * 2, lum))
+  const rough = clamp(jump / (dot(here, lum) + 0.06) * 2.5 - 0.15, 0, 1)
   const soft = bloom.sample(uv)
   return tone(vec3((mix(here, (a + b) * 0.5, rough * 0.85) + soft.rgb) * soft.a))
 }
 
 // ---------------------------------------------------------------- the guard against flashing
 
-// A large window shows the same flicker on more points, so there the guard acts earlier.
-const early = (): number => {
-  return clamp(1.27 - 0.27 * size.x * size.y / 1000000, 0.35, 1)
-}
-
-// How often each point swings between light and dark: x its last extreme, y direction and the swings of the last
-// three half seconds (one digit each), z whether that is too often, w whether it begins to be.
+// How often each place swings between light and dark: x its last extreme, y direction and the swings of the last
+// three half seconds (one digit each, and a thousand in the odd ones), z whether that is too often. Where a large
+// patch does, w says how firmly the picture is held.
 const guard: Buffer = buffer({ scale: 0.125, float: 16, filter: 'mipmap' }, p => {
   const old = guard.at(p.cell)
-  const soft = bloom.sample(p.uv)
-  const y = (spark.sample(p.uv, 1).a + dot(soft.rgb, vec3(0.32, 0.55, 0.22))) * soft.a
-  const v = tone(vec3(y, y, y)).x
+  const v = dot(outline(p.uv), vec3(0.32, 0.55, 0.22))
   const way = old.y < 0 ? -1 : 1
-  const swings = abs(old.x - v) > 0.07 && (old.x - v) * way > 0
-  // Without the small step the start of a beat would fall on two pictures and count twice.
-  const beat = fract(time * 2 + 0.01)
+  const swings = abs(old.x - v) > 0.075 && (old.x - v) * way > 0
+  const beat = fract(time * 2)
+  const odd = mod(floor(time * 2), 2)
   const kept = floor(max(abs(old.y) - 0.5, 0))
-  const all = beat < dt * 2 ? mod(kept, 100) * 10 : kept
+  const all = abs(step(999.5, kept) - odd) > 0.5 ? mod(kept, 100) * 10 : mod(kept, 1000)
   const next = swings && mod(all, 10) < 8.5 ? all + 1 : all
   const count = mod(next, 10) + mod(floor(next / 10), 10) + floor(next / 100) * (1 - beat)
-  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next), smoothstep(6, 9, count + (1 - early()) * 2), smoothstep(1.4 - 0.9 * hard(), 4.6 - 1.6 * hard(), count))
-})
-
-// x: only where a large patch flashes too often its brightest light is held back for a moment; the dark parts do not change.
-// y: where that begins, the stones, their glow and their splinters become calmer.
-const calm: Buffer = buffer({ scale: 0.0625, float: 16 }, p => {
-  const old = calm.sample(p.uv).xy
   const o = vec2(48 / size)
   const here = (guard.sample(vec2(p.uv.x - o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y - o.y), 3).z + guard.sample(vec2(p.uv.x - o.x, p.uv.y + o.y), 3).z + guard.sample(vec2(p.uv.x + o.x, p.uv.y + o.y), 3).z) * 0.25
-  const wide = early()
-  const want = smoothstep(0.16 * wide, 0.32 * wide, guard.sample(p.uv, 4.5).z) * smoothstep(0, 0.22, here)
-  const soon = smoothstep(0.03 * wide, 0.14 * wide, guard.sample(p.uv, 3.5).w)
-  return vec4(mix(old.x, want, 1 - exp(-dt * (want > old.x ? 12 / wide : 2.2))), mix(old.y, soon, 1 - exp(-dt * (soon > old.y ? 18 : 2.6))), 0, 1)
+  // How much flashes in the area around, a square of 220 points of the window.
+  const area = guard.sample(p.uv, log(220 * res.y / size.y) * 1.4427).z
+  const want = smoothstep(0.08, 0.13, area) * smoothstep(0, 0.15, here)
+  // The score always stays clear.
+  const k = board()
+  const score = max(abs(p.uv.x - k.x) * ratio() / 1.6, abs(p.uv.y - k.y - k.z * 0.3) / 1.3) / k.z
+  return vec4(swings ? v : way > 0 ? max(old.x, v) : min(old.x, v), (swings ? -way : way) * (1 + next + odd * 1000), smoothstep(4, 5.5, count), mix(old.w, want, 1 - exp(-dt * (want > old.w ? 60 : 3.5))) * smoothstep(1, 1.35, score))
+})
+
+// The usual light of every place. It follows at a slow and steady pace, so what only flies past hardly moves it; in the
+// first seconds it is quicker. Alpha: its age in seconds.
+const calm: Buffer = buffer({ scale: 0.25, float: 16 }, p => {
+  const old = calm.at(p.cell)
+  const now = outline(p.uv)
+  const pace = dt * (0.2 + 1.5 * exp(-old.a))
+  return vec4(old.a > 0 ? old.rgb + clamp(now - old.rgb, -pace, pace) : now, min(old.a + dt, 9))
 })
 
 export default shader({
   fps: 60,
-  passes: [game, atlas, small, cloth, far, middle, close, branch, stage, back, lamps, still, rays, mist, pond, jewels, lights, front, hud, spark, bloom, guard, calm, picture(p => {
-    const light = film(p.uv)
-    const c = vec3(pow(vec3(light / (1 + calm.sample(p.uv).x * 6 * dot(light, vec3(0.3, 0.5, 0.2)))), vec3(0.4545, 0.4545, 0.4545)))
+  passes: [game, atlas, small, cloth, soot, far, middle, close, branch, hush, rays, fume, stage, jewels, lights, front, hud, coarse, spark, bloom, guard, calm, picture(p => {
+    // Where a large patch flashes too often, every place keeps near its usual light for a moment. What stands still does not change.
+    const now = outline(p.uv)
+    const usual = calm.sample(p.uv).rgb
+    const off = vec3(abs(now - usual) * vec3(25, 50, 18.2) * guard.sample(p.uv).w * smoothstep(0, 0.4, guard.sample(p.uv, 1).z))
+    const held = vec3(mix(usual, now, 1 / max(1, max(off.x, max(off.y, off.z)))))
+    const c = vec3(pow(vec3(film(p.uv) * min(held / max(now, vec3(0.001, 0.001, 0.001)), vec3(1, 1, 1)) + max(held - now, vec3(0.000001, 0.000001, 0.000001))), vec3(0.4545, 0.4545, 0.4545)))
     // A little grain, against bands.
     return vec4(vec3(clamp(c + (fract(52.9829 * fract(p.pixel.x * 0.06711 + p.pixel.y * 0.00584)) - 0.5) * 0.008, 0, 1)), 1)
   })],
