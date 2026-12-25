@@ -943,7 +943,7 @@ const tinted = (tint: vec3, light: number): vec3 => {
   return vec3(tint * (light / (bright(tint) + 0.001)))
 }
 
-const back = shapes({ count: 4, instances: 1, cover: 1, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
+const back = shapes({ count: 4, instances: 1, cover: 1.02, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
   return { at: vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1) }
 }, s => {
   const x = viewX(s.uv.x)
@@ -1086,7 +1086,7 @@ const lockAt = (j: number, h: number, w: number): vec4 => {
   const round = left * (j - 8.5) * 0.19
   const out = cos(round) * back.x - sin(round) * back.y
   const wave = 0.012 * h * sin(h * 5 - game.at(vec2(2, 0)).z * 0.25 - time * 1.4 + pair * 1.9)
-  const wide = 0.0085 * pow(max(1 - h, 0), 0.75) * (0.5 + 1.1 * smoothstep(0, 0.4, h))
+  const wide = 0.0085 * pow(max(1 - h, 0.0001), 0.75) * (0.5 + 1.1 * smoothstep(0, 0.4, h))
   const off = out * (0.021 + long * 0.4 * sin(h * 2.1)) + wave * (0.4 + abs(out))
   return vec4(c.xy + vec2(-c.w, c.z) * ((off + w * wide) * big()), wide, smoothstep(0.032, 0.022, abs(off)))
 }
@@ -1105,7 +1105,7 @@ const reefAt = (n: number, x: number, y: number, blur: number): vec4 => {
 }
 
 // 0-23 the shadow of the dragon on the sand, 24-39 fans and corals, 40-51 kelp, 52-115 a shoal of small fish.
-const life = shapes({ count: 20, instances: 116, cover: 0.32, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const life = shapes({ count: 20, instances: 116, cover: 1.02, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = mod(v, 2) * 2 - 1
   const up = min(floor(v / 2), 1)
   if (i < 23.5) {
@@ -1195,7 +1195,7 @@ const pumpOf = (seed: number): number => {
 }
 
 // Instances 0-11 pearls, 12-101 six jellyfish of 15 pieces: 10 threads, 4 arms, then the bell in front of them.
-const prey = shapes({ count: 20, instances: 102, cover: 0.09, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const prey = shapes({ count: 20, instances: 102, cover: 0.57, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = i < 11.5 ? i : 12 + floor((i - 12) / 15)
   const it = game.at(vec2(me, 2))
   const grow = smoothstep(0, 1, it.z)
@@ -1308,7 +1308,7 @@ const prey = shapes({ count: 20, instances: 102, cover: 0.09, draw: 'strip', int
 
 // 62 pieces from the tail to the neck, so that near parts lie over farther ones, then the 18 locks of the mane.
 // A piece is a fin (where there is one), a band of skin and a bit of the comb on the back.
-const dragon = shapes({ count: 36, instances: 80, cover: 0.15, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const dragon = shapes({ count: 36, instances: 80, cover: 0.51, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const run = game.at(vec2(2, 0)).z
   const long = extent()
   const w = v < 16.5 ? min(v, 15) : v < 26.5 ? clamp(v - 18, 0, 7) : clamp(v - 28, 0, 7)
@@ -1468,7 +1468,7 @@ const sketch = buffer({ size: [72, 44], float: 16, filter: 'nearest' }, p => {
   return vec4(t, 0, 0, 1)
 })
 
-const head = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const head = shapes({ count: 4, instances: 1, cover: 0.04, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const at = pose()
   const lean = backOf(at.zw)
   const side = 1 - 2 * step(lean.x, 0)
@@ -1576,7 +1576,7 @@ const whiskerAt = (h: number, w: number, side: number): vec2 => {
 }
 
 // 0-1 whiskers, 2-35 bubbles from the mouth, 36-71 columns of bubbles, 72-251 dust of what was eaten, 252-315 drifting specks, 316-323 dark reefs before the eye.
-const front = shapes({ count: 40, instances: 324, cover: 0.3, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const front = shapes({ count: 40, instances: 324, cover: 1.01, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const w = min(v, 3)
   const x = mod(v, 2) * 2 - 1
   const y = floor(w / 2) * 2 - 1
@@ -1679,7 +1679,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

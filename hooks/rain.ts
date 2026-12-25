@@ -929,7 +929,7 @@ const airOf = (x: number, y: number, dark: vec3, light: vec3): vec3 => {
   return vec3(dark * (1 + low * 1.5) + light * ((0.12 + 0.88 * exp(-sq((x - 0.4) / 0.5))) * low * 0.15))
 }
 
-const sky = shapes({ count: 4, instances: 1, cover: 0.5, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
+const sky = shapes({ count: 4, instances: 1, cover: 0.51, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
   return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : gate().y * 2 - 1.08), a: vec4(max(1 - abs(mod(game.at(vec2(1, 0)).x, 5) - 4), 0), 0, 0, 0) }
 }, s => {
   const d = vec2(look(s.uv) / skyLens())
@@ -970,7 +970,7 @@ const sky = shapes({ count: 4, instances: 1, cover: 0.5, draw: 'strip', into: st
 })
 
 // 0-9 the lamps, five on the right and five pairs between the roads, from far to near. 10-14 red lights on the towers.
-const street = shapes({ count: 4, instances: 15, cover: 0.13, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const street = shapes({ count: 4, instances: 15, cover: 0.73, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2)
   const cy = floor(v / 2)
   if (i > 9.5) {
@@ -1173,7 +1173,7 @@ const footOf = (c: vec4): number => {
   return EYE - EYE * c.y / max(c.y - 2.4, 1.6)
 }
 
-const cars = shapes({ count: 4, instances: 14, cover: 0.08, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const cars = shapes({ count: 4, instances: 14, cover: 1.32, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const c = carOf(i)
   const key = keyOf(c)
   const side = sideOf(abs(key))
@@ -1182,7 +1182,12 @@ const cars = shapes({ count: 4, instances: 14, cover: 0.08, draw: 'strip', into:
   const cy = floor(v / 2)
   const rise = max(footOf(c) - (EYE - EYE * side.y / (side.y - 2.4)), 0) * smoothstep(5, 9, c.y)
   const seen = smoothstep(210, 180, c.y) * smoothstep(4.4, 6.6, c.y)
-  return { at: vec2(seat(c, key, cx, mix(f.z, f.w, cy) + rise) * 2 - 1), a: vec4(cx * sign(key), cy, c.z, abs(key)), b: vec4(paintOf(c.w, c.z), c.y * sign(seen - 0.001)), hide: seen < 0.001 || c.x > 40 }
+  // A car that leaves the window is cut at its edge.
+  const low = seat(c, key, -1, f.z + rise)
+  const high = seat(c, key, 1, f.w + rise)
+  const at = vec2(clamp(mix(low, high, vec2(cx * 0.5 + 0.5, cy)), 0, 1))
+  const part = vec2((at - low) / max(high - low, 0.00001))
+  return { at: vec2(at * 2 - 1), a: vec4((part.x * 2 - 1) * sign(key), part.y, c.z, abs(key)), b: vec4(paintOf(c.w, c.z), c.y * sign(seen - 0.001)), hide: seen < 0.001 || c.x > 40 }
 }, s => {
   // Which spot of the car is it: on its tail, or on the side that shows? Then both neighbouring pictures agree.
   const body = sizeOf(s.a.z)
@@ -1235,7 +1240,7 @@ const stance = (): vec3 => {
 }
 
 // 0-9 the iron of the lamp posts, 10-19 their arms. 20-23 those who come towards you. What the cars leave on the wet road: 24-27 those, 28-41 the others, 42 yours; 43-57 the lamps. 58-89 drops that hit the road.
-const traces = shapes({ count: 4, instances: 90, cover: 0.36, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const traces = shapes({ count: 4, instances: 90, cover: 1.01, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2)
   if (i < 19.5) {
@@ -1369,7 +1374,7 @@ const heroSpot = (q: vec3, a: number): vec2 => {
   return vec2(((q.x * cos(a) - q.z * sin(a)) * zoom - f.x) / f.y * 0.5 + 0.5, (EYE + (q.y - EYE) * zoom - f.z) / (f.w - f.z))
 }
 
-const car = shapes({ count: 4, instances: 1, cover: 0.1, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const car = shapes({ count: 4, instances: 1, cover: 0.111, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const p = stance()
   const mx = (mod(v, 2) * 2 - 1) * 1.75
   const my = floor(v / 2) * 2.5 - 0.82
@@ -1446,7 +1451,7 @@ const car = shapes({ count: 4, instances: 1, cover: 0.1, draw: 'strip', into: st
 // ---------------------------------------------------------------- rain, spray, sparks
 
 // 0-219 rain. 220-233 mist behind the other cars, 234-241 behind yours. 242-243 nitro. 244-263 sparks.
-const lights = shapes({ count: 4, instances: 264, cover: 0.2, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 264, cover: 0.61, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2)
   const run = game.at(vec2(4, 0))
@@ -1533,7 +1538,7 @@ const lights = shapes({ count: 4, instances: 264, cover: 0.2, draw: 'strip', int
 // ---------------------------------------------------------------- numbers
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

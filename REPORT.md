@@ -1,6 +1,6 @@
 # Report
 
-What Chat Arcade 1.8.1 contains, and what was checked.
+What Chat Arcade 1.8.2 contains, and what was checked.
 
 ## Features
 
@@ -31,6 +31,7 @@ A game behind text must not flash. A counter notes how often each point changes 
 | Time to send one frame to the graphics card on the test PC | 0.2 to 0.7 ms. The app's own estimate allows 60 frames a second on a fast card |
 | Music and effects of the ten games given to the real desktop app at volumes 1, 3 and 5 | 30 of 30 accepted. Not judged by ear |
 | Install from the public link, then compare with this repository | It installs and loads |
+| Every part of every game, counted in the app's own shader player in windows of 1576 by 900, 2560 by 1080 and 1250 by 800 | Nothing is left out. New in 1.8.2: before, nine games lost parts |
 | Flicker | See below |
 
 ### Flicker
@@ -40,7 +41,7 @@ The meter counts the points that change brightness more than three times in a se
 | Game | Worst case, pixels |
 |---|---|
 | Horizon | 7,024 |
-| Rain | 6,448 |
+| Rain | 7,806 |
 | Orbit | 5,792 |
 | Slash | 6,512 |
 | Dunes | 2,624 |
@@ -50,7 +51,7 @@ The meter counts the points that change brightness more than three times in a se
 | Vortex | 7,888 |
 | Tower | 8,752 |
 
-All ten are under the target.
+All ten are under the target. Seven games were measured again for 1.8.2, at 1920 by 1080, because the app now draws all of them: only Rain went above its old number.
 
 This is a home-made measurement, not a medical certificate. If you are sensitive to flashing light, use Pause.
 

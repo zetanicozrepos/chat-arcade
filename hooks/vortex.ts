@@ -486,7 +486,7 @@ const outside = (o: vec2, run: number): vec3 => {
 }
 
 // It is drawn only where there is glass: a band that follows the windows into the distance.
-const world = shapes({ count: 48, instances: 1, cover: 0.38, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
+const world = shapes({ count: 48, instances: 1, cover: 1.16, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
   const run = game.at(vec2(3, 0)).x
   const eye = game.at(vec2(5, 0))
   const z = 0.25 * exp(floor(v / 2) * 0.255)
@@ -526,7 +526,7 @@ const mirror = buffer({ size: [360, 360], filter: 'mipmap' }, p => {
   return vec4(sqrt(vec3(clamp(sum * 0.125, 0, 1))) * ramp(0.497, 0.44, e), 1)
 })
 
-const tube = shapes({ count: 162, instances: 44, cover: 1.15, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const tube = shapes({ count: 162, instances: 44, cover: 2.26, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const run = game.at(vec2(3, 0))
   const eye = game.at(vec2(5, 0))
   const z = 0.42 * exp((43 - i + mod(v, 2)) * 0.128)
@@ -635,7 +635,7 @@ const opening = (q: vec2, gap: number, mid: number, hole: number): vec4 => {
   return vec4(max(side, hole - r), side, lean, turn)
 }
 
-const walls = shapes({ count: 146, instances: 6, cover: 0.3, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const walls = shapes({ count: 146, instances: 6, cover: 0.64, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const run = game.at(vec2(3, 0))
   const eye = game.at(vec2(5, 0))
   const w = game.at(vec2(5 - i, 1))
@@ -746,7 +746,7 @@ const craftAt = (q: vec3): number => {
   return (length(vec2(max(side, 0), max(thick, 0))) + min(max(side, thick), 0) - 0.01) * 0.68
 }
 
-const craft = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const craft = shapes({ count: 4, instances: 1, cover: 0.048, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const who = game.at(vec2(4, 0))
   const eye = game.at(vec2(5, 0))
   const x = cos(who.x) * ORBIT
@@ -846,7 +846,7 @@ const craft = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into:
 
 // 0-59 dust that rushes past. 60-99 long lights on the metal. 100-103 the engines. 104-117 sparks where the ship touches the tube.
 // 118-133 sparks along the edges of the next wall. 134-173 the last wall: streaks when it was passed, a shower of sparks after a hit.
-const lights = shapes({ count: 4, instances: 174, cover: 0.2, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 174, cover: 0.118, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = mod(v, 2) * 2 - 1
   const end = floor(v / 2)
   const run = game.at(vec2(3, 0))
@@ -1001,7 +1001,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5
@@ -1039,7 +1039,7 @@ const spark = buffer({ scale: 0.25, float: 16, filter: 'mipmap' }, p => {
 const bloom = buffer({ scale: 0.25, float: 16 })
 
 // Light spreads, ever wider and fainter, and what burns at the end of the tube streams towards you.
-const spread = shapes({ count: 4, instances: 1, cover: 0.0625, draw: 'strip', into: bloom, blend: 'over', clear: true }, (v, i) => {
+const spread = shapes({ count: 4, instances: 1, cover: 1.06, draw: 'strip', into: bloom, blend: 'over', clear: true }, (v, i) => {
   return { at: vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1), a: vec4(unlook(tail(), game.at(vec2(5, 0)).z), 0, 0) }
 }, s => {
   let sum = vec3(0, 0, 0)

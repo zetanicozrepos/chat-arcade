@@ -200,7 +200,7 @@ const game: Buffer = buffer({ size: [2, 1], float: 32, filter: 'nearest' }, p =>
   return vec4(mix(mood.x, floor(points / 100) * 0.17, 1 - exp(-dt * 0.9)), max(fresh2, mood.y * exp(-dt * 2.2)), max(fresh2 * 1.6, mood.z - dt), max(joy, mood.w * exp(-dt * 3)))
 })
 
-const swarm = shapes({ count: 4, instances: 48, cover: 0.5, draw: 'strip', into: glow, blend: 'add', clear: true }, (v, i) => {
+const swarm = shapes({ count: 4, instances: 48, cover: 0.37, draw: 'strip', into: glow, blend: 'add', clear: true }, (v, i) => {
   const e = foes.at(vec2(i, 0))
   const ship = you.at(vec2(0, 0))
   const cx = mod(v, 2) * 2 - 1
@@ -235,7 +235,7 @@ const swarm = shapes({ count: 4, instances: 48, cover: 0.5, draw: 'strip', into:
   return vec4((s.b.rgb * lum + (s.b.rgb * 0.4 + 0.6) * eye + line * 0.14) * smoothstep(1, 0.7, r), 1)
 })
 
-const fire = shapes({ count: 4, instances: 16, cover: 0.1, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
+const fire = shapes({ count: 4, instances: 16, cover: 0.023, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
   const b = bolts.at(vec2(i, 0))
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
@@ -252,7 +252,7 @@ const fire = shapes({ count: 4, instances: 16, cover: 0.1, draw: 'strip', into: 
 })
 
 // Ten shards for each foe.
-const sparks = shapes({ count: 4, instances: 480, cover: 0.4, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
+const sparks = shapes({ count: 4, instances: 480, cover: 1.53, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
   const which = floor(i / 10)
   const e = foes.at(vec2(which, 1))
   const cx = mod(v, 2) * 2 - 1
@@ -278,7 +278,7 @@ const sparks = shapes({ count: 4, instances: 480, cover: 0.4, draw: 'strip', int
 })
 
 // You: core, shield and charge.
-const hero = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
+const hero = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: glow, blend: 'add' }, (v, i) => {
   const me = you.at(vec2(0, 0))
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
@@ -357,7 +357,7 @@ const digits = (q: vec2, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: hull, blend: 'over', clear: true }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.033, draw: 'strip', into: hull, blend: 'over', clear: true }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tallness = min(0.055, (1 - from) * ratio() * 0.27)
   const hx = (mod(v, 2) * 2 - 1) * 2.4

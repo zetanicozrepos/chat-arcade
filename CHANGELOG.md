@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.8.2
+
+- Every game shows all of its parts. The app hides a part of a picture when it fills more of the window than the game has announced, and nine of the ten games announced too little. So the app hid, always or for moments, the cars of **Rain**, the body of the dragon in **Serpent**, the dunes in **Dunes**, planets and rings in **Orbit**, the tunnel in **Vortex** and lights and other things in **Horizon**, **Slash**, **Swarm** and **Crystals**.
+- The mane of the dragon in **Serpent** does not tear into long stripes any more.
+- Some games look a little softer than before, because the graphics card now draws everything. The next version is about that.
+
 ## 1.8.1
 
 - **Orbit** and **Slash** could flash more than they should in very large windows. Now they are as calm there as in small ones.

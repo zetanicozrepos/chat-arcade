@@ -1157,7 +1157,7 @@ const beams = buffer({ scale: 0.25, float: 16 }, p => {
 // One light-valued picture, float 16. Every shape is drawn into it: opaque things with alpha 1, glowing ones with alpha 0.
 const stage = buffer({ float: 16 })
 
-const back = shapes({ count: 4, instances: 1, cover: 1, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
+const back = shapes({ count: 4, instances: 1, cover: 1.02, draw: 'strip', into: stage, blend: 'over', clear: true }, (v, i) => {
   // Which brick stands between a spot and the moon: worked out here, once for the whole window.
   const uv = vec2(mod(v, 2), floor(v / 2))
   const c = cellOf()
@@ -1198,7 +1198,7 @@ const shine = (): number => {
 }
 
 // 0-89 dust that shines where a shaft of light passes. 90-107 the flames of the candles. 108-111 the light of the orbs and of the bar on the stone.
-const air = shapes({ count: 4, instances: 112, cover: 0.35, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const air = shapes({ count: 4, instances: 112, cover: 0.98, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
   if (i < 89.5) {
     const near = pow(noise(i, 4), 6)
@@ -1251,7 +1251,7 @@ const leanOf = (seat: vec2): vec2 => {
 }
 
 // Seventy-two blocks, each cut in two steps along its edge. The near ones hide the sides of the far ones.
-const wall = shapes({ count: 4, instances: 72, cover: 0.32, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const wall = shapes({ count: 4, instances: 72, cover: 0.62, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const row = floor(i / 12)
   const col = i - row * 12
   const b = game.at(vec2(col, 3 + row))
@@ -1323,7 +1323,7 @@ const wall = shapes({ count: 4, instances: 72, cover: 0.32, draw: 'strip', into:
 // ---------------------------------------------------------------- a brick breaks
 
 // For each of the last breaks: 0-11 splinters, cut from where it was hit to the edge of the block; 12-21 glitter; 22 a ring.
-const splinters = shapes({ count: 4, instances: 368, cover: 0.12, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const splinters = shapes({ count: 4, instances: 368, cover: 0.148, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const which = floor(i / 23)
   const n = i - which * 23
   const e = game.at(vec2(8 + which, 1))
@@ -1412,7 +1412,7 @@ const splinters = shapes({ count: 4, instances: 368, cover: 0.12, draw: 'strip',
 // ---------------------------------------------------------------- what plays
 
 // A thread of light where each orb has been.
-const threads = shapes({ count: 96, instances: 3, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const threads = shapes({ count: 96, instances: 3, cover: 0.075, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const n = floor(v / 2)
   const here = game.at(vec2(n, 9 + i))
   const one = game.at(vec2(max(n - 1, 0), 9 + i))
@@ -1433,7 +1433,7 @@ const threads = shapes({ count: 96, instances: 3, cover: 0.03, draw: 'strip', in
 })
 
 // The three marbles: solid glass with a light inside, and the room upside down in them.
-const orbs = shapes({ count: 4, instances: 3, cover: 0.02, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const orbs = shapes({ count: 4, instances: 3, cover: 0.033, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const q = game.at(vec2(i, 1))
   const last = game.at(vec2(i, 2))
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
@@ -1463,7 +1463,7 @@ const orbs = shapes({ count: 4, instances: 3, cover: 0.02, draw: 'strip', into: 
 })
 
 // The bar: clear glass with a glowing wire inside, held by two caps of brushed gold.
-const bar = shapes({ count: 4, instances: 1, cover: 0.02, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const bar = shapes({ count: 4, instances: 1, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(3, 0))
   const x = (mod(v, 2) * 2 - 1) * (barSize() + 0.05)
   const y = (floor(v / 2) * 2 - 1) * 0.055
@@ -1529,7 +1529,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Points, combo, best and level: to the right of the message box, or above its right end where there is no room.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const beside = (1 - from) * ratio()
   const tall = beside > 0.1 ? min(0.05, beside * 0.24) : 0.022

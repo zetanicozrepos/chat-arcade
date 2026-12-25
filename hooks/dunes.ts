@@ -891,7 +891,7 @@ const ruin = (uv: vec2, from: number, unit: number, low: number, row: number): v
 }
 
 // 0-419 stars, 420 the nearest row of rock, 421-429 ruins.
-const far = shapes({ count: 4, instances: 430, cover: 0.47, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const far = shapes({ count: 4, instances: 430, cover: 0.67, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const o = sun()
   const k = o.z / 0.118
   const cx = mod(v, 2)
@@ -967,7 +967,7 @@ const bird = (x: number, y: number, beat: number, late: number, px: number): num
 }
 
 // 0-4 lantern balloons, 5-16 a flock, 17-24 cloth on the ruins, 25 a sand devil.
-const life = shapes({ count: 4, instances: 26, cover: 0.09, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const life = shapes({ count: 4, instances: 26, cover: 0.11, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const pose = game.at(vec2(5, 0))
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
@@ -1091,8 +1091,8 @@ const topOf = (x: number, i: number): number => {
 }
 
 // One strip for each row, from just above its crest down to the next nearer row.
-const land = shapes({ count: 322, instances: 5, cover: 0.6, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
-  const x = floor(v / 2) / 160
+const land = shapes({ count: 162, instances: 5, cover: 1.08, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+  const x = floor(v / 2) / 80
   const r = rowOf(i)
   const q = wayOf(i, r.x) + (x - seat()) * ratio() / r.y
   const d = duneAt(q, 4 - i)
@@ -1232,7 +1232,7 @@ const towerAt = (y: number): number => {
 
 // A towering wall of dust: three faces of rolling heads, one behind the other. The sun lights its edge, deep inside it glows,
 // and thin dust runs ahead of it over the ground.
-const storm = shapes({ count: 42, instances: 1, cover: 0.3, draw: 'strip', into: stage, blend: 'over' }, v => {
+const storm = shapes({ count: 42, instances: 1, cover: 0.53, draw: 'strip', into: stage, blend: 'over' }, v => {
   const y = floor(v / 2) / 20
   return { at: vec2(mod(v, 2) * min((front() + towerAt(y) + 0.2) / ratio(), 1) * 2 - 1, y * 2 - 1), a: vec4(0, 0, 0, 0), b: vec4(0, 0, 0, 0) }
 }, s => {
@@ -1266,7 +1266,7 @@ const storm = shapes({ count: 42, instances: 1, cover: 0.3, draw: 'strip', into:
 
 // Long soft bands: 0 the shadow on the sand, 1 the track of the board, 2 the sand it throws up, 3 the crown of dust where it landed,
 // 4-5 the ends of the scarf. What lies on the sand fades where the storm swallows it.
-const cloth = shapes({ count: 82, instances: 6, cover: 0.07, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const cloth = shapes({ count: 82, instances: 6, cover: 0.23, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(2, 0))
   const pose = game.at(vec2(5, 0))
   const side = mod(v, 2) * 2 - 1
@@ -1449,7 +1449,7 @@ const traveller = (from: vec2, crouch: number, fly: number, soft: number, sunny:
 
 // In front of it all: 0 the traveller, 1-8 birds that take off, 9-118 grains from the board,
 // 119-178 grains that fly before the storm.
-const rider = shapes({ count: 4, instances: 179, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const rider = shapes({ count: 4, instances: 179, cover: 0.034, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(2, 0))
   const e = game.at(vec2(3, 0))
   const pose = game.at(vec2(5, 0))
@@ -1579,7 +1579,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

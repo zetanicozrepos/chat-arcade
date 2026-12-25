@@ -1025,7 +1025,7 @@ const stage = buffer({ float: 16 }, p => {
 })
 
 // Near stars, in two layers that slide at their own pace.
-const stars = shapes({ count: 4, instances: 620, cover: 0.03, draw: 'strip', into: stage, blend: 'add' }, (v, i) => {
+const stars = shapes({ count: 4, instances: 620, cover: 0.107, draw: 'strip', into: stage, blend: 'add' }, (v, i) => {
   const go = travel()
   const near = 0.035 + 0.03 * mod(i, 2)
   const at = vec2(fract(noise(i, 1) - go.x * near / ratio()), fract(noise(i, 2) - go.y * near))
@@ -1195,7 +1195,7 @@ const facing = (at: vec4, pose: vec4, middle: number, across: number, uv: vec2, 
 }
 
 // The three worlds.
-const worlds = shapes({ count: 4, instances: 3, cover: 0.32, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const worlds = shapes({ count: 4, instances: 3, cover: 0.52, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const s = sight.at(vec2(i * 6, 0))
   const cx = (mod(v, 2) * 2 - 1) * 1.1
   const cy = (floor(v / 2) * 2 - 1) * 1.1
@@ -1286,7 +1286,7 @@ const worlds = shapes({ count: 4, instances: 3, cover: 0.32, draw: 'strip', into
 })
 
 // A moon for each world.
-const moons = shapes({ count: 4, instances: 3, cover: 0.004, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const moons = shapes({ count: 4, instances: 3, cover: 0.007, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const s = sight.at(vec2(i * 6, 0))
   const m = sight.at(vec2(i * 6 + 4, 0))
   const cx = (mod(v, 2) * 2 - 1) * 1.1
@@ -1311,7 +1311,7 @@ const moons = shapes({ count: 4, instances: 3, cover: 0.004, draw: 'strip', into
 const SPOKES = 128
 
 // Rings, as flat bands around the worlds.
-const rings = shapes({ count: 258, instances: 3, cover: 0.25, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const rings = shapes({ count: 258, instances: 3, cover: 0.495, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const at = sight.at(vec2(i * 6, 0))
   const pose = sight.at(vec2(i * 6 + 1, 0))
   const a = floor(v / 2) / SPOKES * TAU
@@ -1347,7 +1347,7 @@ const rings = shapes({ count: 258, instances: 3, cover: 0.25, draw: 'strip', int
 })
 
 // 0 the reach of the next world: a hair-thin circle with fine marks. 1 the time left here: an arc on the orbit. 2 the thin light behind the craft.
-const lines = shapes({ count: 194, instances: 3, cover: 0.06, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lines = shapes({ count: 194, instances: 3, cover: 0.22, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const part = floor(v / 2)
   const side = mod(v, 2) * 2 - 1
   const go = game.at(vec2(3, 0))
@@ -1399,7 +1399,7 @@ const lines = shapes({ count: 194, instances: 3, cover: 0.06, draw: 'strip', int
 })
 
 // 0-15 the way ahead: soft dots that fade out. 16-105 dust and light thrown along the orbit by a catch.
-const lights = shapes({ count: 4, instances: 106, cover: 0.03, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 106, cover: 0.019, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = vec2(mod(v, 2) * 2 - 1, floor(v / 2) * 2 - 1)
   const me = game.at(vec2(2, 0))
   const go = game.at(vec2(3, 0))
@@ -1521,7 +1521,7 @@ const glance = (o: vec3, d: vec3, star: vec3, below: vec3, lit: number): vec4 =>
   return vec4(color, 1)
 }
 
-const craft = shapes({ count: 4, instances: 1, cover: 0.013, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const craft = shapes({ count: 4, instances: 1, cover: 0.016, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const me = game.at(vec2(2, 0))
   const go = game.at(vec2(3, 0))
   const eye = game.at(vec2(5, 0))
@@ -1622,7 +1622,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

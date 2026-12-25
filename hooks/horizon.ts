@@ -363,7 +363,7 @@ const dust = buffer({ size: [512, 192], once: true, wrap: 'repeat' }, p => {
 const stage = buffer({ float: 16 })
 
 // Points of light. Those behind the hole slide around it, as their light does.
-const stars = shapes({ count: 4, instances: 700, cover: 0.03, draw: 'strip', into: stage, blend: 'add', clear: true }, (v, i) => {
+const stars = shapes({ count: 4, instances: 700, cover: 0.074, draw: 'strip', into: stage, blend: 'add', clear: true }, (v, i) => {
   const eye = game.at(vec2(5, 0))
   const c = hole()
   const k = span()
@@ -449,7 +449,7 @@ const line = (x: number, roll: number): number => {
   return c.y + (x - c.x) * ratio() * sin(roll) / cos(roll)
 }
 
-const sky = shapes({ count: 4, instances: 1, cover: 0.56, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const sky = shapes({ count: 4, instances: 1, cover: 0.53, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const x = mod(v, 2)
   return { at: vec2(x * 2 - 1, v > 1.5 ? 1 : line(x, game.at(vec2(5, 0)).z) * 2 - 1.02) }
 }, s => {
@@ -464,7 +464,7 @@ const ridge = (x: number, near: number): number => {
 }
 
 // Two rows of far rocks on the horizon.
-const rocks = shapes({ count: 402, instances: 2, cover: 0.1, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const rocks = shapes({ count: 402, instances: 2, cover: 0.27, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const eye = game.at(vec2(5, 0))
   const x = (floor(v / 2) / 200 - 0.5) * 2.8
   const high = ridge(x + eye.x * (0.006 + i * 0.014), i)
@@ -499,7 +499,7 @@ const seaAt = (d: vec2, eye: vec4, way: number): vec3 => {
   return vec3(vec2((one - 0.5) * 0.27 + (two.yx - 0.5) * 0.19), z)
 }
 
-const sea = shapes({ count: 4, instances: 1, cover: 0.56, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const sea = shapes({ count: 4, instances: 1, cover: 0.53, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const x = mod(v, 2)
   return { at: vec2(x * 2 - 1, v > 1.5 ? line(x, game.at(vec2(5, 0)).z) * 2 - 0.99 : -1), a: vec4(game.at(vec2(5, 0))), b: vec4(game.at(vec2(3, 0)).x * 0.13, 0, 0, 0) }
 }, s => {
@@ -523,7 +523,7 @@ const sea = shapes({ count: 4, instances: 1, cover: 0.56, draw: 'strip', into: s
 // ---------------------------------------------------------------- things that move
 
 // Light of the things on the water: a broken path below each.
-const paths = shapes({ count: 4, instances: 16, cover: 0.3, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const paths = shapes({ count: 4, instances: 16, cover: 0.27, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const eye = game.at(vec2(5, 0))
@@ -612,7 +612,7 @@ const thing = (x: number, y: number, kind: number, seed: number, soft: number): 
   return vec4(vec3((face + red * (seam * 0.8 + exp(-d * d * 7) * 0.3)) * inside + red * exp(-d * 5.5) * 0.3 * smoothstep(1, 0.6, d) * (1 - inside)), inside)
 }
 
-const things = shapes({ count: 4, instances: 16, cover: 0.42, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const things = shapes({ count: 4, instances: 16, cover: 2.64, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const eye = game.at(vec2(5, 0))
@@ -629,7 +629,7 @@ const things = shapes({ count: 4, instances: 16, cover: 0.42, draw: 'strip', int
 })
 
 // 0-89 spray that rushes past. 90-95 the engines and the two bolts. 96-303 bursts, twelve sparks and a wave each.
-const lights = shapes({ count: 4, instances: 304, cover: 0.35, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 304, cover: 0.96, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const side = mod(v, 2) * 2 - 1
   const end = floor(v / 2)
   const eye = game.at(vec2(5, 0))
@@ -738,7 +738,7 @@ const craftAt = (q: vec3): number => {
   return min(smin(smin(body, wing, 0.06), max(pod, -open), 0.03), fin)
 }
 
-const craft = shapes({ count: 4, instances: 1, cover: 0.07, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const craft = shapes({ count: 4, instances: 1, cover: 0.09, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const who = game.at(vec2(4, 0))
   const eye = game.at(vec2(5, 0))
   const mid = project(who.x, who.y, 3, eye)
@@ -832,7 +832,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

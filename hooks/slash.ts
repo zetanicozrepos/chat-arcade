@@ -1440,7 +1440,7 @@ const swingOf = (n: number): number => {
 }
 
 // Lanterns and their cords.
-const lamps = shapes({ count: 4, instances: 12, cover: 0.04, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lamps = shapes({ count: 4, instances: 12, cover: 0.095, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const n = floor(i / 2)
   const cord = i - n * 2
   const l = lamp(n)
@@ -1536,7 +1536,7 @@ const before = (c: vec4, x: number, y: number, d: number, e: number, dark: vec3,
 }
 
 // The mist with its shafts of light, and the canes close to us.
-const mist = shapes({ count: 4, instances: 1, cover: 0.75, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const mist = shapes({ count: 4, instances: 1, cover: 0.77, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? 1 : SHORE * 2 - 1), a: vec4(haze(), flame()), b: vec4(pale(), 0) }
 }, s => {
   const x = (s.uv.x - 0.5) * ratio()
@@ -1549,7 +1549,7 @@ const mist = shapes({ count: 4, instances: 1, cover: 0.75, draw: 'strip', into: 
 })
 
 // Still water: the picture upside down, pressed flat, broken by slow ripples.
-const pond = shapes({ count: 4, instances: 1, cover: 0.25, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const pond = shapes({ count: 4, instances: 1, cover: 0.27, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   return { at: vec2(mod(v, 2) * 2 - 1, v > 1.5 ? SHORE * 2 - 1 : -1), a: vec4(haze(), flame()), b: vec4(pale(), 0) }
 }, s => {
   const x = (s.uv.x - 0.5) * ratio()
@@ -1586,7 +1586,7 @@ const pond = shapes({ count: 4, instances: 1, cover: 0.25, draw: 'strip', into: 
 })
 
 // Nine stones; a cut one is drawn as two halves that open towards us. a.x holds the number of the half, ten apart.
-const jewels = shapes({ count: 4, instances: 18, cover: 0.12, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const jewels = shapes({ count: 4, instances: 18, cover: 0.21, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const which = floor(i / 2)
   const g = game.at(vec2(which, 2))
   const s = game.at(vec2(which, 3))
@@ -1660,7 +1660,7 @@ const season = (): vec2 => {
 
 // 0-27 fireflies. 28-147 what falls. 148-227 the blade and its glow. 228-273 its sparks. From 274, 26 for each stone:
 // 5 of smoke, 12 splinters, 8 motes, a dull wave.
-const lights = shapes({ count: 4, instances: 508, cover: 0.12, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const lights = shapes({ count: 4, instances: 508, cover: 1.49, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const eye = eyeAt()
@@ -1829,7 +1829,7 @@ const lights = shapes({ count: 4, instances: 508, cover: 0.12, draw: 'strip', in
 })
 
 // Branches of the season in the upper corners, and before all of it dark leaves out of focus. They follow the eye.
-const front = shapes({ count: 4, instances: 30, cover: 0.3, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const front = shapes({ count: 4, instances: 30, cover: 0.59, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const cx = mod(v, 2) * 2 - 1
   const cy = floor(v / 2) * 2 - 1
   const w = season()
@@ -1886,7 +1886,7 @@ const digit = (x: number, y: number, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.025, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.028, draw: 'strip', into: stage, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tall = min(0.05, (1 - from) * ratio() * 0.24)
   const hx = (mod(v, 2) * 2 - 1) * 2.5

@@ -197,7 +197,7 @@ const sky = buffer({ scale: 0.4, float: 16 }, p => {
 })
 
 // 16 slabs, then the one that moves, then the piece that falls. Three faces each.
-const slabs = shapes({ count: 18, instances: 18, cover: 1, draw: 'triangles', into: hull, blend: 'over', clear: true }, (v, i) => {
+const slabs = shapes({ count: 18, instances: 18, cover: 0.42, draw: 'triangles', into: hull, blend: 'over', clear: true }, (v, i) => {
   const now = move.at(vec2(0, 0))
   const eye = move.at(vec2(3, 0))
   const top = move.at(vec2(1, 0))
@@ -265,7 +265,7 @@ const slabs = shapes({ count: 18, instances: 18, cover: 1, draw: 'triangles', in
 })
 
 // A ring of light for a perfect one.
-const ring = shapes({ count: 4, instances: 1, cover: 0.4, draw: 'strip', into: glow, blend: 'add', clear: true }, (v, i) => {
+const ring = shapes({ count: 4, instances: 1, cover: 0.29, draw: 'strip', into: glow, blend: 'add', clear: true }, (v, i) => {
   const now = move.at(vec2(0, 0))
   const top = move.at(vec2(1, 0))
   const cx = mod(v, 2) * 2 - 1
@@ -332,7 +332,7 @@ const digits = (q: vec2, value: number, count: number): number => {
 }
 
 // Score to the right of the message box: points, combo, best and level.
-const hud = shapes({ count: 4, instances: 1, cover: 0.05, draw: 'strip', into: hull, blend: 'over' }, (v, i) => {
+const hud = shapes({ count: 4, instances: 1, cover: 0.031, draw: 'strip', into: hull, blend: 'over' }, (v, i) => {
   const from = composer.z > 0.1 ? composer.z : 0.8
   const tallness = min(0.055, (1 - from) * ratio() * 0.27)
   const hx = (mod(v, 2) * 2 - 1) * 2.4
