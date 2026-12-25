@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.0.1
+
+- **Slash** is ready about twice as fast the first time it opens: about five seconds on the test PC instead of eleven. The picture is the same.
+- With light graphics, the bamboo, the stones and the grass in Slash are sharper.
+
 ## 2.0.0
 
 All ten games are now rebuilt from scratch, and everything was tried again at full screen.

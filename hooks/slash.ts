@@ -1080,12 +1080,17 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
   let t3 = t1
   let t4 = t1
   let t5 = t1
+  // No more than two canes meet in one spot, and no more than three stones: found first, then drawn. Drawing all of them made the first start take ten seconds.
+  let two = vec2(-1, -1)
+  let three = vec3(-1, -1, -1)
   // A narrow window has room for four of them, and for fewer leaves.
   const room = smoothstep(0.8, 1.3, ratio())
   for (let i = 0; i < 6; i++) {
     const k = all[i]!
     const foot = k.x * ratio() + (room < 0.5 && (i == 2 || i == 4) ? 9 : 0)
-    c = onto(c, cane(x, y, foot + k.y * (y - 0.3) + 0.03 * (k.w - 0.5) * y * y, k.z * (1.1 - 0.2 * y), k.w, soft))
+    if (abs(x - foot - k.y * (y - 0.3) - 0.03 * (k.w - 0.5) * y * y) < k.z * (1.1 - 0.2 * y) * 1.3 + 2 * soft) {
+      two = vec2(two.y, i)
+    }
     for (let n = 0; n < 7; n++) {
       const a = noise(n, i + 13)
       const top = 0.55 + 0.085 * n + 0.05 * fract(a * 57.31)
@@ -1100,6 +1105,13 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
       }
     }
   }
+  for (let i = 0; i < 2; i++) {
+    const me = i < 0.5 ? two.x : two.y
+    const k = all[max(me, 0)]!
+    if (me > -0.5) {
+      c = onto(c, cane(x, y, k.x * ratio() + k.y * (y - 0.3) + 0.03 * (k.w - 0.5) * y * y, k.z * (1.1 - 0.2 * y), k.w, soft))
+    }
+  }
   const lod = max(log(512 / (0.36 * res.y)) * 1.4427 + 0.3, 0)
   for (let i = 0; i < 5; i++) {
     const s = spray(i < 0.5 ? t5 : i < 1.5 ? t4 : i < 2.5 ? t3 : i < 3.5 ? t2 : t1, lod)
@@ -1109,12 +1121,22 @@ const close = buffer({ once: true, filter: 'mipmap' }, p => {
   const rocks = [vec4(-0.5, 0.05, 0.2, 0.085), vec4(-0.33, 0.012, 0.13, 0.05), vec4(-0.235, 0.075, 0.055, 0.026), vec4(0.43, 0.02, 0.1, 0.045), vec4(0.53, 0.07, 0.17, 0.085), vec4(0.365, 0.11, 0.045, 0.02), vec4(-0.4, 0.14, 0.05, 0.022)]
   for (let i = 0; i < 7; i++) {
     const k = rocks[i]!
+    const px = (x - k.x * ratio()) / k.z
+    const low = k.y - k.w * (0.3 + 0.24 * sqrt(max(1 - px * px, 0)))
+    // The roughest stone ends inside this.
+    if (pow(max(abs(px), 0.0001), 2.3) + sq(((y < low ? low * 2 - y : y) - k.y) / k.w) < 1.23) {
+      three = vec3(three.y, three.z, i)
+    }
+  }
+  for (let j = 0; j < 3; j++) {
+    const i = j < 0.5 ? three.x : j < 1.5 ? three.y : three.z
+    const k = rocks[max(i, 0)]!
     const px = x - k.x * ratio()
     // Below its waterline, that bends around it, a stone is seen again, upside down and dim.
     const low = k.y - k.w * (0.3 + 0.24 * sqrt(max(1 - sq(px / k.z), 0)))
     const sunk = step(y, low)
     const py = (sunk > 0.5 ? low * 2 - y : y) - k.y
-    const z0 = boulder(px, py, k, i)
+    const z0 = i < -0.5 ? 0 : boulder(px, py, k, i)
     if (z0 > 0) {
       const o = 0.0024
       const n = normalize(vec3((z0 - boulder(px + o, py, k, i)) / o, (z0 - boulder(px, py + o, k, i)) / o, 0.95))

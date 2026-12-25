@@ -24,7 +24,7 @@ body:
     attributes:
       label: Version of Chat Arcade
       description: "Ask Claude which version of the chat-arcade plugin you have, or run `claude plugin list`."
-      placeholder: 2.0.0
+      placeholder: 2.0.1
   - type: input
     id: app
     attributes:
